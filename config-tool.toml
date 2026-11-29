@@ -2729,6 +2729,11 @@ translate-lmg-fd = ["translate", "--lmg", "fd", "stdout"]
 translate-lmg-none = ["translate", "--lmg", "none", "stdout"]
 translate-lendo = ["translate", "--lendo", "stdout"]
 translate-mg-h2 = ["translate", "--mg", "h2", "stdout"]
+translate-tp-clear = ["translate", "--tp-clear", "stdout"]
+translate-tp-reorder = ["translate", "--tp-clear", "--tp-h2fw", "-", "--tp-irr",
+                        "--tp-h2fwbw", "task=fdr", "--tp-dedup", "stdout"]
+translate-tp-h2fwbw-params = ["translate", "--tp-h2fwbw", "disamb=no,tm=100", "stdout"]
+translate-tp-h3fw = ["translate", "--tp-h3fw", "tm=100,excess-mem=1000000", "stdout"]
 
 # --- lmg ---
 lmg = ["lmg", "stdout"]
@@ -2786,6 +2791,7 @@ symb-astar-bw = ["symb-astar", "none", "blind", "stdout"]
 symb-astar-fwbw = ["symb-astar", "blind", "blind", "stdout"]
 symb-gbfs-fw-AI = ["symb-gbfs", "A+I", "none", "stdout"]
 symb-gbfs-fwbw-AI = ["symb-gbfs", "A+I", "blind", "stdout"]
+symb-astar-fw-tp-clear = ["symb-astar", "--tp-clear", "blind", "none", "stdout"]
 
 
 # Requirements: map test name -> list of PDDL_{NAME} features that must be
@@ -2807,6 +2813,7 @@ symb-astar-bw             = ["CUDD"]
 symb-astar-fwbw           = ["CUDD"]
 symb-gbfs-fw-AI           = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI         = ["CUDD", "CPLEX"]
+symb-astar-fw-tp-clear    = ["CUDD"]
 
 
 # Disabled tasks: map test name -> list of tasks that will be skipped for
@@ -2962,4 +2969,5 @@ symb-astar-bw = "script:symb-optimal"
 symb-astar-fwbw = "script:symb-optimal"
 symb-gbfs-fw-AI = "script:plan-out-reduce-to-plan-found"
 symb-gbfs-fwbw-AI = "script:plan-out-reduce-to-plan-found"
+symb-astar-fw-tp-clear = "script:symb-optimal"
 
