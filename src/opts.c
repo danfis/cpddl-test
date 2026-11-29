@@ -1033,24 +1033,24 @@ TEST_ONCE(opts_group_shared_stop)
 }
 
 /* -----------------------------------------------------------------------
- * String specification (strspec) groups
+ * Specification (spec) groups
  * ----------------------------------------------------------------------- */
 
-TEST_ONCE(opts_strspec_req)
+TEST_ONCE(opts_spec_req)
 {
-    /* strspec as a required positional argument.
+    /* spec as a required positional argument.
      * Format: "flag,count=5" -> ss_flag=true, ss_val=5 */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     pddl_bool_t ss_flag = pddl_false;
     int ss_val = 0;
     pddlOptsBool(&opts, "flag", 0, &ss_flag, "flag sub-opt");
     pddlOptsInt(&opts, "count", 0, &ss_val, "count sub-opt");
-    pddlOptsStrSpecEnd(&opts);
+    pddlOptsSpecEnd(&opts);
 
-    pddlOptsReqStrSpec(&opts, ss_id, "spec", "Spec positional arg");
+    pddlOptsReqSpec(&opts, ss_id, "spec", "Spec positional arg");
 
     char arg0[] = "prog";
     char arg1[] = "flag,count=5";
@@ -1064,20 +1064,20 @@ TEST_ONCE(opts_strspec_req)
     pddlOptsFree(&opts);
 }
 
-TEST_ONCE(opts_strspec_req_partial)
+TEST_ONCE(opts_spec_req_partial)
 {
     /* Only some sub-opts specified; unspecified ones keep their defaults. */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     pddl_bool_t ss_flag = pddl_false;
     int ss_val = 99;
     pddlOptsBool(&opts, "flag", 0, &ss_flag, "flag sub-opt");
     pddlOptsInt(&opts, "count", 0, &ss_val, "count sub-opt");
-    pddlOptsStrSpecEnd(&opts);
+    pddlOptsSpecEnd(&opts);
 
-    pddlOptsReqStrSpec(&opts, ss_id, "spec", "Spec positional arg");
+    pddlOptsReqSpec(&opts, ss_id, "spec", "Spec positional arg");
 
     char arg0[] = "prog";
     char arg1[] = "flag";
@@ -1092,18 +1092,18 @@ TEST_ONCE(opts_strspec_req_partial)
     pddlOptsFree(&opts);
 }
 
-TEST_ONCE(opts_strspec_bool_false)
+TEST_ONCE(opts_spec_bool_false)
 {
-    /* Explicit "flag=false" in strspec must set the bool sub-opt to false. */
+    /* Explicit "flag=false" in spec must set the bool sub-opt to false. */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     pddl_bool_t ss_flag = pddl_true;
     pddlOptsBool(&opts, "flag", 0, &ss_flag, "flag sub-opt");
-    pddlOptsStrSpecEnd(&opts);
+    pddlOptsSpecEnd(&opts);
 
-    pddlOptsReqStrSpec(&opts, ss_id, "spec", "Spec positional arg");
+    pddlOptsReqSpec(&opts, ss_id, "spec", "Spec positional arg");
 
     char arg0[] = "prog";
     char arg1[] = "flag=false";
@@ -1116,20 +1116,20 @@ TEST_ONCE(opts_strspec_bool_false)
     pddlOptsFree(&opts);
 }
 
-TEST_ONCE(opts_strspec_opt)
+TEST_ONCE(opts_spec_opt)
 {
-    /* strspec as a regular --option VALUE style option. */
+    /* spec as a regular --option VALUE style option. */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     pddl_bool_t ss_flag = pddl_false;
     int ss_val = 0;
     pddlOptsBool(&opts, "flag", 0, &ss_flag, "flag sub-opt");
     pddlOptsInt(&opts, "count", 0, &ss_val, "count sub-opt");
-    pddlOptsStrSpecEnd(&opts);
+    pddlOptsSpecEnd(&opts);
 
-    pddlOptsOptStrSpec(&opts, ss_id, "spec", 's', "Spec option");
+    pddlOptsOptSpec(&opts, ss_id, "spec", 's', "Spec option");
 
     char arg0[] = "prog";
     char arg1[] = "--spec";
@@ -1144,18 +1144,18 @@ TEST_ONCE(opts_strspec_opt)
     pddlOptsFree(&opts);
 }
 
-TEST_ONCE(opts_strspec_opt_short)
+TEST_ONCE(opts_spec_opt_short)
 {
-    /* strspec option addressed by its short name. */
+    /* spec option addressed by its short name. */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     int ss_val = 0;
     pddlOptsInt(&opts, "n", 0, &ss_val, "n sub-opt");
-    pddlOptsStrSpecEnd(&opts);
+    pddlOptsSpecEnd(&opts);
 
-    pddlOptsOptStrSpec(&opts, ss_id, "spec", 's', "Spec option");
+    pddlOptsOptSpec(&opts, ss_id, "spec", 's', "Spec option");
 
     char arg0[] = "prog";
     char arg1[] = "-s";
@@ -1805,7 +1805,7 @@ TEST_ONCE(opts_multi_flag)
 
 /*
  * Alternative names added by pddlOptsAddName() work for a regular option,
- * the --no- form of a bool option, and a strspec sub-option.
+ * the --no- form of a bool option, and a spec sub-option.
  */
 TEST_ONCE(opts_add_name)
 {
@@ -1818,12 +1818,12 @@ TEST_ONCE(opts_add_name)
     id = pddlOptsBool(&opts, "verbose", 0x0, &verbose, "Verbose.");
     pddlOptsAddName(&opts, id, "vv");
 
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     int count = 0;
     id = pddlOptsInt(&opts, "count", 0x0, &count, "Count.");
     pddlOptsAddName(&opts, id, "cnt");
-    pddlOptsStrSpecEnd(&opts);
-    pddlOptsOptStrSpec(&opts, ss_id, "spec", 0x0, "Spec.");
+    pddlOptsSpecEnd(&opts);
+    pddlOptsOptSpec(&opts, ss_id, "spec", 0x0, "Spec.");
 
     const char *argv[] = { "prog", "--al", "5", "--no-vv",
                            "--spec", "cnt=4", NULL };
@@ -1837,20 +1837,20 @@ TEST_ONCE(opts_add_name)
 }
 
 /*
- * The bool spellings on/yes/off/no are accepted by strspec bool
+ * The bool spellings on/yes/off/no are accepted by spec bool
  * sub-options and by bool required arguments.
  */
 TEST_ONCE(opts_bool_spellings)
 {
     pddl_opts_t opts;
     pddlOptsInit(&opts);
-    int ss_id = pddlOptsStrSpec(&opts);
+    int ss_id = pddlOptsSpec(&opts);
     pddl_bool_t flag = pddl_false;
     pddl_bool_t other = pddl_true;
     pddlOptsBool(&opts, "flag", 0x0, &flag, "Flag.");
     pddlOptsBool(&opts, "other", 0x0, &other, "Other.");
-    pddlOptsStrSpecEnd(&opts);
-    pddlOptsOptStrSpec(&opts, ss_id, "spec", 0x0, "Spec.");
+    pddlOptsSpecEnd(&opts);
+    pddlOptsOptSpec(&opts, ss_id, "spec", 0x0, "Spec.");
     pddl_bool_t rb = pddl_false;
     pddlOptsReqBool(&opts, "rb", &rb, "Required bool.");
 
