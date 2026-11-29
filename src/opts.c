@@ -1763,7 +1763,7 @@ static void msExpectErr(const char **argv, const char *msg)
 TEST_ONCE(opts_multi_spec_err)
 {
     const char *unknown[] = { "prog", "--a", "foo=1", "R", NULL };
-    msExpectErr(unknown, "Unknown parameter 'foo' of the option --a.");
+    msExpectErr(unknown, "Unknown option 'foo' in the option --a.");
     const char *suggest[] = { "prog", "--a", "nm=1", "R", NULL };
     msExpectErr(suggest, "Did you mean 'num' or 'n'?");
     const char *twice[] = { "prog", "--a", "num=1,num=2", "R", NULL };
@@ -2011,6 +2011,452 @@ TEST_PANIC_ONCE(opts_multi_spec_not_ended)
     int ms = pddlOptsMultiSpec(&opts, &b);
     pddlOptsDbl(&opts, "d", 0x0, &b.d, "Double.");
     pddlOptsOptMultiSpec(&opts, ms, "b", 0x0, msBCb, NULL, "Option b.");
+}
+
+/* -----------------------------------------------------------------------
+ * Nested specifications and multi-spec options
+ * ----------------------------------------------------------------------- */
+
+/* Template of the nested multi-spec options lp and e */
+struct ns_lp {
+    float tm;
+    pddl_bool_t disamb;
+};
+
+/* One recorded callback call */
+struct ns_event {
+    /* 'L' (lp), 'E' (e), 'I' (cnt) */
+    char kind;
+    struct ns_lp lp;
+    int ival;
+};
+
+#define NS_MAX_EVENTS 16
+static struct ns_event g_ns_ev[NS_MAX_EVENTS];
+static int g_ns_ev_size;
+static pddl_bool_t g_ns_blind;
+static int g_ns_x;
+static char *g_ns_y;
+static char *g_ns_name;
+
+static struct ns_event *nsEventAdd(char kind)
+{
+    assert(g_ns_ev_size < NS_MAX_EVENTS);
+    struct ns_event *e = g_ns_ev + g_ns_ev_size++;
+    memset(e, 0, sizeof(*e));
+    e->kind = kind;
+    return e;
+}
+
+/* Callback of lp and e; DATA points to the event kind */
+static void nsLpCb(pddl_opts_t *o, const void *val, void *data)
+{
+    (void)o;
+    struct ns_event *e = nsEventAdd(*(const char *)data);
+    memcpy(&e->lp, val, sizeof(e->lp));
+}
+
+static void nsIntCb(pddl_opts_t *o, int val, void *data)
+{
+    (void)o;
+    (void)data;
+    nsEventAdd('I')->ival = val;
+}
+
+/*
+ * Registers the specification pot with the sub-options
+ *   blind: bool
+ *   lp: nested multi-spec with the parameters tm (float, -1) and disamb
+ *       (bool, on)
+ *   in: nested spec with the sub-options deep (nested spec with the int
+ *       sub-option x) and y (str)
+ *   s: nested spec with the str sub-option name
+ *   e: nested multi-spec without parameters
+ *   cnt: multi int
+ * pot is bound as the option --pot if AS_OPT is true, and as the required
+ * argument pot otherwise.
+ */
+static void nsSetup(pddl_opts_t *opts, pddl_bool_t as_opt)
+{
+    static const char kind_l = 'L';
+    static const char kind_e = 'E';
+
+    pddlOptsInit(opts);
+    g_ns_ev_size = 0;
+    g_ns_blind = pddl_false;
+    g_ns_x = 0;
+    g_ns_y = NULL;
+    g_ns_name = NULL;
+
+    struct ns_lp lp = { -1.f, pddl_true };
+    int lp_ms = pddlOptsMultiSpec(opts, &lp);
+    pddlOptsFlt(opts, "tm", 0x0, &lp.tm, "Time limit.");
+    pddlOptsBool(opts, "disamb", 0x0, &lp.disamb, "Disambiguation.");
+    pddlOptsMultiSpecEnd(opts);
+
+    int e_ms = pddlOptsMultiSpec(opts, &lp);
+    pddlOptsMultiSpecEnd(opts);
+
+    int deep = pddlOptsSpec(opts);
+    pddlOptsInt(opts, "x", 0x0, &g_ns_x, "X.");
+    pddlOptsSpecEnd(opts);
+
+    int in = pddlOptsSpec(opts);
+    pddlOptsOptSpec(opts, deep, "deep", 0x0, "Deep.");
+    pddlOptsStr(opts, "y", 0x0, &g_ns_y, "Y.");
+    pddlOptsSpecEnd(opts);
+
+    int s = pddlOptsSpec(opts);
+    pddlOptsStr(opts, "name", 0x0, &g_ns_name, "Name.");
+    pddlOptsSpecEnd(opts);
+
+    int pot = pddlOptsSpec(opts);
+    pddlOptsBool(opts, "blind", 0x0, &g_ns_blind, "Blind.");
+    pddlOptsOptMultiSpec(opts, lp_ms, "lp", 0x0, nsLpCb, (void *)&kind_l,
+                         "LP.");
+    pddlOptsOptSpec(opts, in, "in", 0x0, "Inner.");
+    pddlOptsOptSpec(opts, s, "s", 0x0, "String.");
+    pddlOptsOptMultiSpec(opts, e_ms, "e", 0x0, nsLpCb, (void *)&kind_e,
+                         "Empty.");
+    pddlOptsMultiInt(opts, "cnt", 0x0, nsIntCb, NULL, "Counter.");
+    pddlOptsSpecEnd(opts);
+
+    if (as_opt){
+        pddlOptsOptSpec(opts, pot, "pot", 0x0, "Potentials.");
+    }else{
+        pddlOptsReqSpec(opts, pot, "pot", "Potentials.");
+    }
+}
+
+/*
+ * Sets up the options with nsSetup() and parses the value VAL of pot.
+ * Returns the return value of pddlOptsParse().
+ */
+static int nsParse(pddl_opts_t *opts, pddl_bool_t as_opt, const char *val)
+{
+    nsSetup(opts, as_opt);
+    const char *argv_opt[] = { "prog", "--pot", val, NULL };
+    const char *argv_req[] = { "prog", val, NULL };
+    return msParse(opts, (as_opt ? argv_opt : argv_req));
+}
+
+/* Checks that the event I is an occurrence of KIND with TM and DISAMB */
+static void nsCheckLp(int i, char kind, float tm, pddl_bool_t disamb)
+{
+    assert(i < g_ns_ev_size);
+    assert(g_ns_ev[i].kind == kind);
+    assert(g_ns_ev[i].lp.tm == tm);
+    assert(g_ns_ev[i].lp.disamb == disamb);
+}
+
+/*
+ * Parses VAL of pot (positional, or --pot if AS_OPT) and checks that the
+ * parsing succeeds, no callback is called, and the inner options x, y and
+ * name end up with X, Y and NAME.
+ */
+static void nsExpectSpec(pddl_bool_t as_opt,
+                         const char *val,
+                         int x,
+                         const char *y,
+                         const char *name)
+{
+    pddl_opts_t opts;
+    int ret = nsParse(&opts, as_opt, val);
+    assert(ret == 0);
+    assert(!opts.err);
+    assert(g_ns_ev_size == 0);
+    assert(g_ns_x == x);
+    if (y == NULL){
+        assert(g_ns_y == NULL);
+    }else{
+        assert(g_ns_y != NULL && strcmp(g_ns_y, y) == 0);
+    }
+    if (name == NULL){
+        assert(g_ns_name == NULL);
+    }else{
+        assert(g_ns_name != NULL && strcmp(g_ns_name, name) == 0);
+    }
+    pddlOptsFree(&opts);
+}
+
+/*
+ * A nested spec is given as name, name=-, name=default, name=[] (all
+ * without effect), name=[SPEC], or name=VAL setting the first inner option,
+ * which may itself be nested. Quoted values inside brackets keep ',' and
+ * ']', and a quoted shorthand value is not split again.
+ */
+TEST_ONCE(opts_spec_nested_spec)
+{
+    nsExpectSpec(pddl_false, "in", 0, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=-", 0, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=default", 0, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=[]", 0, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=[y=q]", 0, "q", NULL);
+    nsExpectSpec(pddl_false, "in=5", 5, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=[deep=7]", 7, NULL, NULL);
+    nsExpectSpec(pddl_false, "in=[deep=[x=3],y='a,]b']", 3, "a,]b", NULL);
+    nsExpectSpec(pddl_false, "in=[y=\"[x]\"],s=n", 0, "[x]", "n");
+    nsExpectSpec(pddl_false, "s='a,b'", 0, NULL, "a,b");
+    nsExpectSpec(pddl_false, "s=[name='a,b']", 0, NULL, "a,b");
+    nsExpectSpec(pddl_false, "s=a[b]", 0, NULL, "a[b]");
+    nsExpectSpec(pddl_true, "in=[deep=[x=4]]", 4, NULL, NULL);
+    nsExpectSpec(pddl_true, "in=-1,s=x", -1, NULL, "x");
+}
+
+/*
+ * A nested multi-spec is given as name, name=-, name=default, name=[]
+ * (one occurrence with the defaults), name=[PARAMS], or name=VAL setting
+ * the first parameter. The occurrences reach the callback in token order,
+ * interleaved with the other repeatable sub-options.
+ */
+TEST_ONCE(opts_spec_nested_multi_spec)
+{
+    pddl_opts_t opts;
+    int ret = nsParse(&opts, pddl_false, "blind,lp");
+    assert(ret == 0 && !opts.err);
+    assert(g_ns_blind);
+    assert(g_ns_ev_size == 1);
+    nsCheckLp(0, 'L', -1.f, pddl_true);
+    pddlOptsFree(&opts);
+
+    ret = nsParse(&opts, pddl_false, "lp=[tm=10,disamb=off]");
+    assert(ret == 0 && !opts.err);
+    assert(!g_ns_blind);
+    assert(g_ns_ev_size == 1);
+    nsCheckLp(0, 'L', 10.f, pddl_false);
+    pddlOptsFree(&opts);
+
+    ret = nsParse(&opts, pddl_false, "lp=10");
+    assert(ret == 0 && !opts.err);
+    assert(g_ns_ev_size == 1);
+    nsCheckLp(0, 'L', 10.f, pddl_true);
+    pddlOptsFree(&opts);
+
+    ret = nsParse(&opts, pddl_false,
+                  "lp=[tm=5],cnt=3,lp=[disamb=off],blind,cnt=4,e");
+    assert(ret == 0 && !opts.err);
+    assert(g_ns_blind);
+    assert(g_ns_ev_size == 5);
+    nsCheckLp(0, 'L', 5.f, pddl_true);
+    assert(g_ns_ev[1].kind == 'I' && g_ns_ev[1].ival == 3);
+    nsCheckLp(2, 'L', -1.f, pddl_false);
+    assert(g_ns_ev[3].kind == 'I' && g_ns_ev[3].ival == 4);
+    nsCheckLp(4, 'E', -1.f, pddl_true);
+    pddlOptsFree(&opts);
+
+    const char *defaults[] = { "lp=-", "lp=default", "lp=[]", "lp=[-]",
+                               NULL };
+    for (int i = 0; defaults[i] != NULL; ++i){
+        ret = nsParse(&opts, pddl_false, defaults[i]);
+        assert(ret == 0 && !opts.err);
+        assert(g_ns_ev_size == 1);
+        nsCheckLp(0, 'L', -1.f, pddl_true);
+        pddlOptsFree(&opts);
+    }
+
+    ret = nsParse(&opts, pddl_false, "e,e=[]");
+    assert(ret == 0 && !opts.err);
+    assert(g_ns_ev_size == 2);
+    nsCheckLp(0, 'E', -1.f, pddl_true);
+    nsCheckLp(1, 'E', -1.f, pddl_true);
+    pddlOptsFree(&opts);
+
+    ret = nsParse(&opts, pddl_true, "lp=2,in=[y=z]");
+    assert(ret == 0 && !opts.err);
+    assert(g_ns_ev_size == 1);
+    nsCheckLp(0, 'L', 2.f, pddl_true);
+    assert(g_ns_y != NULL && strcmp(g_ns_y, "z") == 0);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * Parses VAL of pot (positional, or --pot if AS_OPT) and checks that
+ * parsing fails with exactly the error message MSG.
+ */
+static void nsExpectErr(pddl_bool_t as_opt, const char *val, const char *msg)
+{
+    pddl_opts_t opts;
+    int ret = nsParse(&opts, as_opt, val);
+    assert(ret != 0);
+    assert(opts.err);
+    assert(opts.err_msg != NULL);
+    assert(strcmp(opts.err_msg, msg) == 0);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * Errors inside nested values name the token by its path from the top
+ * level and describe the top-level argument or option.
+ */
+TEST_ONCE(opts_spec_nested_err)
+{
+    nsExpectErr(pddl_false, "foo",
+                "Unknown option 'foo' in the argument 'pot'.");
+    nsExpectErr(pddl_true, "foo",
+                "Unknown option 'foo' in the option --pot.");
+    nsExpectErr(pddl_false, "lp=[foo=1]",
+                "Unknown option 'lp.foo' in the argument 'pot'.");
+    nsExpectErr(pddl_true, "lp=[foo=1]",
+                "Unknown option 'lp.foo' in the option --pot.");
+    nsExpectErr(pddl_false, "in=[deep=[foo=1]]",
+                "Unknown option 'in.deep.foo' in the argument 'pot'.");
+    nsExpectErr(pddl_false, "lp=[tm=1",
+                "Missing ']' in the value of 'lp' in the argument 'pot'.");
+    nsExpectErr(pddl_false, "in=[y='a]",
+                "Missing ']' in the value of 'in' in the argument 'pot'.");
+    nsExpectErr(pddl_false, "lp=[tm=1]x",
+                "Unexpected text after ']' in the value of 'lp' in the"
+                " argument 'pot'.");
+    nsExpectErr(pddl_true, "in=[deep=[x=1]x]",
+                "Unexpected text after ']' in the value of 'in.deep' in the"
+                " option --pot.");
+    nsExpectErr(pddl_false, "lp=[tm=-]",
+                "Invalid value '-' for 'lp.tm' in the argument 'pot'.");
+    nsExpectErr(pddl_false, "lp=abc",
+                "Invalid value 'abc' for 'lp.tm' in the argument 'pot'.");
+    nsExpectErr(pddl_true, "in=z",
+                "Invalid value 'z' for 'in.deep.x' in the option --pot.");
+    nsExpectErr(pddl_false, "blind=[on]",
+                "The option 'blind' in the argument 'pot' does not take a"
+                " nested value.");
+    nsExpectErr(pddl_false, "lp=[tm=[1]]",
+                "The option 'lp.tm' in the argument 'pot' does not take a"
+                " nested value.");
+    nsExpectErr(pddl_false, "e=1",
+                "The option 'e' in the argument 'pot' does not take a"
+                " value.");
+    nsExpectErr(pddl_false, "in=[y=a],in=[y=b]",
+                "The option 'in.y' in the argument 'pot' is given more"
+                " than once.");
+    nsExpectErr(pddl_false, "lp=[tm=1,tm=2]",
+                "The option 'lp.tm' in the argument 'pot' is given more"
+                " than once.");
+    nsExpectErr(pddl_false, "in=[deep=[x]]",
+                "The option 'in.deep.x' in the argument 'pot' requires a"
+                " value (use x=VALUE).");
+    nsExpectErr(pddl_false, "s=\"abc",
+                "Unterminated quoted string in the argument 'pot'.");
+}
+
+/*
+ * The help prints nested specs as name=[SPEC] and nested multi-specs as
+ * name=[PARAMS], with the forms they can be given in and their inner
+ * options indented one level deeper.
+ */
+TEST_ONCE(opts_spec_nested_help)
+{
+    pddl_opts_t opts;
+    nsSetup(&opts, pddl_true);
+
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    pddlOptsPrint(&opts, "prog", pddl_true, fout);
+    long size = ftell(fout);
+    assert(size > 0);
+    rewind(fout);
+    char *buf = malloc(size + 1);
+    assert(buf != NULL);
+    size_t read = fread(buf, 1, size, fout);
+    assert(read == (size_t)size);
+    buf[size] = 0x0;
+    fclose(fout);
+
+    const char *expected =
+        "Usage: prog [OPTIONS]\n"
+        "\n"
+        "OPTIONS:\n"
+        "  --pot SPEC\n"
+        "      Potentials.\n"
+        "      SPEC is a comma-separated list of:\n"
+        "        blind [value: off]\n"
+        "            Blind.\n"
+        "\n"
+        "        lp=[PARAMS] [repeatable]\n"
+        "            LP.\n"
+        "            Given as lp (all parameters at their defaults),"
+        " lp=VALUE (sets tm), or lp=[PARAMS].\n"
+        "            PARAMS is a comma-separated list of:\n"
+        "              tm=FLOAT [value: -1]\n"
+        "                  Time limit.\n"
+        "\n"
+        "              disamb [value: on]\n"
+        "                  Disambiguation.\n"
+        "\n"
+        "        in=[SPEC]\n"
+        "            Inner.\n"
+        "            Given as in=VALUE (sets deep) or in=[SPEC].\n"
+        "            SPEC is a comma-separated list of:\n"
+        "              deep=[SPEC]\n"
+        "                  Deep.\n"
+        "                  Given as deep=VALUE (sets x) or"
+        " deep=[SPEC].\n"
+        "                  SPEC is a comma-separated list of:\n"
+        "                    x=INT [value: 0]\n"
+        "                        X.\n"
+        "\n"
+        "              y=STR\n"
+        "                  Y.\n"
+        "\n"
+        "        s=[SPEC]\n"
+        "            String.\n"
+        "            Given as s=VALUE (sets name) or s=[SPEC].\n"
+        "            SPEC is a comma-separated list of:\n"
+        "              name=STR\n"
+        "                  Name.\n"
+        "\n"
+        "        e [repeatable]\n"
+        "            Empty.\n"
+        "\n"
+        "        cnt=INT [repeatable]\n"
+        "            Counter.\n"
+        "\n";
+    assert(strcmp(buf, expected) == 0);
+
+    free(buf);
+    pddlOptsFree(&opts);
+}
+
+/* A specification referencing itself panics. */
+TEST_PANIC_ONCE(opts_spec_self)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    int id = pddlOptsSpec(&opts);
+    pddlOptsOptSpec(&opts, id, "self", 0x0, "Self.");
+}
+
+/* A specification bound before the end of its definition panics. */
+TEST_PANIC_ONCE(opts_spec_not_ended)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    int id = pddlOptsSpec(&opts);
+    pddlOptsReqSpec(&opts, id, "spec", "Spec.");
+}
+
+/* A sub-option of a specification with a short name panics. */
+TEST_PANIC_ONCE(opts_spec_short_name)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    int x = 0;
+    int id = pddlOptsSpec(&opts);
+    (void)id;
+    pddlOptsInt(&opts, "x", 'x', &x, "X.");
+}
+
+/* A nested specification with a short name panics. */
+TEST_PANIC_ONCE(opts_spec_nested_short_name)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    int x = 0;
+    int inner = pddlOptsSpec(&opts);
+    pddlOptsInt(&opts, "x", 0x0, &x, "X.");
+    pddlOptsSpecEnd(&opts);
+    int outer = pddlOptsSpec(&opts);
+    (void)outer;
+    pddlOptsOptSpec(&opts, inner, "in", 'i', "Inner.");
 }
 
 /* -----------------------------------------------------------------------
