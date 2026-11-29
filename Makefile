@@ -86,6 +86,7 @@ TESTS += slab
 TESTS += idx_set
 TESTS += splaytree
 TESTS += open_list
+TESTS += ipq
 TESTS += opts
 TESTS += unify
 TESTS += num
@@ -96,6 +97,7 @@ TESTS += fm_num_exp_fold
 TESTS += pddl_props
 TESTS += pddl_init_state
 TESTS += hfunc
+TESTS += build_info
 #TESTS += asnets
 
 OBJS := $(foreach test,$(TESTS),.objs/$(test).o)
