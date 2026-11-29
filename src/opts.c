@@ -1464,7 +1464,8 @@ struct ms_b {
 
 /* One recorded callback call */
 struct ms_event {
-    /* 'A' (--a), 'B' (--b), 'C' (--c), 'M' (--mb), 'I' (--mi), 'F' (--clr) */
+    /* 'A' (--a), 'B' (--b), 'C' (--c), 'M' (--mb), 'I' (--mi), 'F' (--clr),
+     * 'Z' (--a2 in opts_multi_spec_reuse) */
     char kind;
     /* The val pointer passed to a multi-spec callback */
     const void *ptr;
@@ -1528,6 +1529,31 @@ static void msFlagCb(pddl_opts_t *o, void *data)
 }
 
 /*
+ * Defines the multi-spec of the option --a (template struct ms_a, type 1):
+ * num (alias n), time-limit (alias tm), bb, mode, file, mem.
+ * Returns its ID.
+ */
+static int msDefineA(pddl_opts_t *opts)
+{
+    struct ms_a a = { 1, 7, -1.f, pddl_false, MS_X, NULL, 0 };
+    int ms = pddlOptsMultiSpec(opts, &a);
+    int id = pddlOptsInt(opts, "num", 0x0, &a.num, "Number.");
+    pddlOptsAddName(opts, id, "n");
+    id = pddlOptsFlt(opts, "time-limit", 0x0, &a.tm, "Time limit.");
+    pddlOptsAddName(opts, id, "tm");
+    pddlOptsBool(opts, "bb", 0x0, &a.bb, "Bool.");
+    pddlOptsEnum(opts, "mode", 0x0, &a.mode, "Mode.",
+                 "x", MS_X, "Mode x.",
+                 "y", MS_Y, "Mode y.",
+                 "z", MS_Z, "Mode z.",
+                 NULL);
+    pddlOptsStr(opts, "file", 0x0, &a.file, "File.");
+    pddlOptsSizeT(opts, "mem", 0x0, &a.mem, "Memory.");
+    pddlOptsMultiSpecEnd(opts);
+    return ms;
+}
+
+/*
  * Registers:
  *   --a PARAMS: num (alias n), time-limit (alias tm), bb, mode, file, mem
  *   --b PARAMS: d, flag
@@ -1542,31 +1568,20 @@ static void msSetup(pddl_opts_t *opts, char **req)
     pddlOptsInit(opts);
     g_ms_ev_size = 0;
 
-    struct ms_a a = { 1, 7, -1.f, pddl_false, MS_X, NULL, 0 };
-    pddlOptsMultiSpec(opts, "a", 0x0, &a, msACb, NULL, "Option a.");
-    int id = pddlOptsInt(opts, "num", 0x0, &a.num, "Number.");
-    pddlOptsAddName(opts, id, "n");
-    id = pddlOptsFlt(opts, "time-limit", 0x0, &a.tm, "Time limit.");
-    pddlOptsAddName(opts, id, "tm");
-    pddlOptsBool(opts, "bb", 0x0, &a.bb, "Bool.");
-    pddlOptsEnum(opts, "mode", 0x0, &a.mode, "Mode.",
-                 "x", MS_X, "Mode x.",
-                 "y", MS_Y, "Mode y.",
-                 "z", MS_Z, "Mode z.",
-                 NULL);
-    pddlOptsStr(opts, "file", 0x0, &a.file, "File.");
-    pddlOptsSizeT(opts, "mem", 0x0, &a.mem, "Memory.");
-    pddlOptsMultiSpecEnd(opts);
+    int ms = msDefineA(opts);
+    pddlOptsOptMultiSpec(opts, ms, "a", 0x0, msACb, NULL, "Option a.");
 
     struct ms_b b = { 2, 2.5, pddl_true };
-    pddlOptsMultiSpec(opts, "b", 0x0, &b, msBCb, NULL, "Option b.");
+    ms = pddlOptsMultiSpec(opts, &b);
     pddlOptsDbl(opts, "d", 0x0, &b.d, "Double.");
     pddlOptsBool(opts, "flag", 0x0, &b.flag, "Flag.");
     pddlOptsMultiSpecEnd(opts);
+    pddlOptsOptMultiSpec(opts, ms, "b", 0x0, msBCb, NULL, "Option b.");
 
     b.type = 3;
-    pddlOptsMultiSpec(opts, "c", 0x0, &b, msBCb, NULL, "Option c.");
+    ms = pddlOptsMultiSpec(opts, &b);
     pddlOptsMultiSpecEnd(opts);
+    pddlOptsOptMultiSpec(opts, ms, "c", 0x0, msBCb, NULL, "Option c.");
 
     pddlOptsMultiBool(opts, "mb", 0x0, msBoolCb, NULL, "Multi bool.");
     pddlOptsMultiInt(opts, "mi", 0x0, msIntCb, NULL, "Multi int.");
@@ -1773,6 +1788,60 @@ TEST_ONCE(opts_multi_spec_err)
     msExpectErr(quote, "Unterminated quoted string");
 }
 
+/* Callback of the --a-like options; DATA points to the event kind */
+static void msKindACb(pddl_opts_t *o, const void *val, void *data)
+{
+    (void)o;
+    struct ms_event *e = msEventAdd(*(const char *)data);
+    e->ptr = val;
+    memcpy(&e->a, val, sizeof(e->a));
+}
+
+/*
+ * One multi-spec definition bound as two options --a and --a2 with
+ * different callback data: each occurrence reaches the callback of the
+ * option it was given with, in command-line order, with its own values
+ * on top of the shared defaults.
+ */
+TEST_ONCE(opts_multi_spec_reuse)
+{
+    static const char kind_a = 'A';
+    static const char kind_a2 = 'Z';
+
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    g_ms_ev_size = 0;
+    int ms = msDefineA(&opts);
+    pddlOptsOptMultiSpec(&opts, ms, "a", 0x0, msKindACb, (void *)&kind_a,
+                         "Option a.");
+    pddlOptsOptMultiSpec(&opts, ms, "a2", 0x0, msKindACb, (void *)&kind_a2,
+                         "Option a2.");
+
+    const char *argv[] = { "prog", "--a", "num=1", "--a2", "-",
+                           "--a2", "n=3,file=x", "--a", "bb", NULL };
+    int ret = msParse(&opts, argv);
+    assert(ret == 0);
+    assert(!opts.err);
+    assert(g_ms_ev_size == 4);
+
+    assert(g_ms_ev[0].kind == 'A');
+    assert(g_ms_ev[0].a.num == 1);
+    assert(!g_ms_ev[0].a.bb);
+    assert(g_ms_ev[1].kind == 'Z');
+    assert(g_ms_ev[1].a.num == 7);
+    assert(g_ms_ev[1].a.file == NULL);
+    assert(g_ms_ev[2].kind == 'Z');
+    assert(g_ms_ev[2].a.num == 3);
+    assert(g_ms_ev[2].a.file != NULL && strcmp(g_ms_ev[2].a.file, "x") == 0);
+    assert(g_ms_ev[3].kind == 'A');
+    assert(g_ms_ev[3].a.num == 7);
+    assert(g_ms_ev[3].a.bb);
+    assert(g_ms_ev[3].a.file == NULL);
+    for (int i = 0; i < g_ms_ev_size; ++i)
+        assert(g_ms_ev[i].a.type == 1);
+    pddlOptsFree(&opts);
+}
+
 /*
  * A multi-flag option calls its callback once per occurrence, in
  * command-line order interleaved with multi-spec and multi-int options,
@@ -1917,18 +1986,31 @@ TEST_PANIC_ONCE(opts_multi_spec_dst_outside_tmpl)
     pddlOptsInit(&opts);
     struct ms_b b = { 2, 2.5, pddl_true };
     double outside = 0.;
-    pddlOptsMultiSpec(&opts, "b", 0x0, &b, msBCb, NULL, "Option b.");
+    int ms = pddlOptsMultiSpec(&opts, &b);
+    (void)ms;
     pddlOptsDbl(&opts, "d", 0x0, &outside, "Double.");
 }
 
-/* An alias registered inside a multi-spec option panics. */
+/* An alias registered inside a multi-spec definition panics. */
 TEST_PANIC_ONCE(opts_multi_spec_bad_param_type)
 {
     pddl_opts_t opts;
     pddlOptsInit(&opts);
     struct ms_b b = { 2, 2.5, pddl_true };
-    pddlOptsMultiSpec(&opts, "b", 0x0, &b, msBCb, NULL, "Option b.");
+    int ms = pddlOptsMultiSpec(&opts, &b);
+    (void)ms;
     pddlOptsAlias(&opts, "x", 0x0, "--b", "-", NULL);
+}
+
+/* Binding a multi-spec before the end of its definition panics. */
+TEST_PANIC_ONCE(opts_multi_spec_not_ended)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    struct ms_b b = { 2, 2.5, pddl_true };
+    int ms = pddlOptsMultiSpec(&opts, &b);
+    pddlOptsDbl(&opts, "d", 0x0, &b.d, "Double.");
+    pddlOptsOptMultiSpec(&opts, ms, "b", 0x0, msBCb, NULL, "Option b.");
 }
 
 /* -----------------------------------------------------------------------
@@ -1976,24 +2058,12 @@ static void caSetup(pddl_opts_t *opts)
     int dis_id = pddlOptsBool(opts, "dis", 0x0, &g_ca_dis, "Disabled.");
 
     int grp = pddlOptsGroup(opts, "Shared", "Shared options.");
-    struct ms_a a = { 1, 7, -1.f, pddl_false, MS_X, NULL, 0 };
-    pddlOptsMultiSpec(opts, "a", 0x0, &a, msACb, NULL, "Option a.");
-    int id = pddlOptsInt(opts, "num", 0x0, &a.num, "Number.");
-    pddlOptsAddName(opts, id, "n");
-    id = pddlOptsFlt(opts, "time-limit", 0x0, &a.tm, "Time limit.");
-    pddlOptsAddName(opts, id, "tm");
-    pddlOptsBool(opts, "bb", 0x0, &a.bb, "Bool.");
-    pddlOptsEnum(opts, "mode", 0x0, &a.mode, "Mode.",
-                 "x", MS_X, "Mode x.",
-                 "y", MS_Y, "Mode y.",
-                 "z", MS_Z, "Mode z.",
-                 NULL);
-    pddlOptsStr(opts, "file", 0x0, &a.file, "File.");
-    pddlOptsSizeT(opts, "mem", 0x0, &a.mem, "Memory.");
-    pddlOptsMultiSpecEnd(opts);
+    int ms = msDefineA(opts);
+    pddlOptsOptMultiSpec(opts, ms, "a", 0x0, msACb, NULL, "Option a.");
     struct ms_b b = { 3, 2.5, pddl_true };
-    pddlOptsMultiSpec(opts, "c", 0x0, &b, msBCb, NULL, "Option c.");
+    ms = pddlOptsMultiSpec(opts, &b);
     pddlOptsMultiSpecEnd(opts);
+    pddlOptsOptMultiSpec(opts, ms, "c", 0x0, msBCb, NULL, "Option c.");
     pddlOptsMultiFlag(opts, "clr", 0x0, msFlagCb, NULL, "Clear.");
     pddlOptsMultiBool(opts, "mb", 0x0, msBoolCb, NULL, "Multi bool.");
     pddlOptsMultiInt(opts, "mi", 0x0, msIntCb, NULL, "Multi int.");
@@ -2291,7 +2361,7 @@ static void pcSetup(pddl_opts_t *opts)
     p.c.cost = 0;
     p.c.zero_cost = 0;
     pddlNumSetIntDelta(&p.n, 10, -1);
-    pddlOptsMultiSpec(opts, "p", 0x0, &p, pcPCb, NULL, "All types.");
+    int ms = pddlOptsMultiSpec(opts, &p);
     int id = pddlOptsInt(opts, "i", 0x0, &p.i, "Int.");
     pddlOptsAddName(opts, id, "ii");
     pddlOptsUInt32(opts, "u", 0x0, &p.u, "UInt32.");
@@ -2308,6 +2378,7 @@ static void pcSetup(pddl_opts_t *opts)
     pddlOptsCost(opts, "c", 0x0, &p.c, "Cost.");
     pddlOptsNum(opts, "n", 0x0, &p.n, "Num.");
     pddlOptsMultiSpecEnd(opts);
+    pddlOptsOptMultiSpec(opts, ms, "p", 0x0, pcPCb, NULL, "All types.");
     id = pddlOptsMultiFlag(opts, "f", 0x0, pcFCb, NULL, "Flag.");
     pddlOptsAddName(opts, id, "ff");
     pddlOptsMultiBool(opts, "b", 0x0, pcBCb, NULL, "Multi bool.");
