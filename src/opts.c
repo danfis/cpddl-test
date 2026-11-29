@@ -1388,24 +1388,36 @@ TEST_ONCE(opts_err_missing_opt_value)
     pddlOptsFree(&opts);
 }
 
-TEST_ONCE(opts_err_opt_set_twice)
+/*
+ * A single-val option given more than once is not an error: the last
+ * occurrence wins (also for a string option, whose first value is freed).
+ */
+TEST_ONCE(opts_opt_set_twice)
 {
-    /* Single-val option set more than once -> error. */
     pddl_opts_t opts;
     pddlOptsInit(&opts);
     int val = 0;
     pddlOptsInt(&opts, "val", 0, &val, "An int");
+    char *str = NULL;
+    pddlOptsStr(&opts, "s", 0, &str, "A string");
 
     char arg0[] = "prog";
     char arg1[] = "--val";
     char arg2[] = "1";
     char arg3[] = "--val";
     char arg4[] = "2";
-    char *argv[] = {arg0, arg1, arg2, arg3, arg4, NULL};
+    char arg5[] = "--s";
+    char arg6[] = "a";
+    char arg7[] = "--s";
+    char arg8[] = "b";
+    char *argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8,
+                    NULL};
     int cmd = 0;
-    int ret = pddlOptsParse(&opts, 5, argv, &cmd);
-    assert(ret != 0);
-    assert(opts.err);
+    int ret = pddlOptsParse(&opts, 9, argv, &cmd);
+    assert(ret == 0);
+    assert(!opts.err);
+    assert(val == 2);
+    assert(str != NULL && strcmp(str, "b") == 0);
     pddlOptsFree(&opts);
 }
 
@@ -1917,4 +1929,659 @@ TEST_PANIC_ONCE(opts_multi_spec_bad_param_type)
     struct ms_b b = { 2, 2.5, pddl_true };
     pddlOptsMultiSpec(&opts, "b", 0x0, &b, msBCb, NULL, "Option b.");
     pddlOptsAlias(&opts, "x", 0x0, "--b", "-", NULL);
+}
+
+/* -----------------------------------------------------------------------
+ * Implicit command arguments
+ * ----------------------------------------------------------------------- */
+
+static void msEnumCb(pddl_opts_t *o, int val, void *data)
+{
+    (void)o;
+    (void)data;
+    msEventAdd('E')->ival = val;
+}
+
+static int g_ca_num;
+static int g_ca_count;
+static pddl_bool_t g_ca_verbose;
+static pddl_bool_t g_ca_dis;
+static char *g_ca_reason;
+static char *g_ca_file;
+
+/*
+ * Registers:
+ *   global: --verbose/-v (bool), --dis (bool, disabled in run)
+ *   group Shared (in both commands): --a PARAMS (see msSetup()), --c (no
+ *     parameters), --clr (multi flag), --mb (multi bool), --mi (multi
+ *     int), --me {x|y} (multi enum), --num/-n (int), and --al (alias for
+ *     --clr --mi 5)
+ *   command stop: group Shared, --reason (str)
+ *   command run: group Shared, --count (int), required argument file
+ * The command run is defined last, so pddlOptsCmdAddArg() can be called
+ * for it after this function returns.
+ */
+static void caSetup(pddl_opts_t *opts)
+{
+    pddlOptsInit(opts);
+    g_ms_ev_size = 0;
+    g_ca_num = 0;
+    g_ca_count = 0;
+    g_ca_verbose = pddl_false;
+    g_ca_dis = pddl_false;
+    g_ca_reason = NULL;
+    g_ca_file = NULL;
+
+    pddlOptsBool(opts, "verbose", 'v', &g_ca_verbose, "Verbose.");
+    int dis_id = pddlOptsBool(opts, "dis", 0x0, &g_ca_dis, "Disabled.");
+
+    int grp = pddlOptsGroup(opts, "Shared", "Shared options.");
+    struct ms_a a = { 1, 7, -1.f, pddl_false, MS_X, NULL, 0 };
+    pddlOptsMultiSpec(opts, "a", 0x0, &a, msACb, NULL, "Option a.");
+    int id = pddlOptsInt(opts, "num", 0x0, &a.num, "Number.");
+    pddlOptsAddName(opts, id, "n");
+    id = pddlOptsFlt(opts, "time-limit", 0x0, &a.tm, "Time limit.");
+    pddlOptsAddName(opts, id, "tm");
+    pddlOptsBool(opts, "bb", 0x0, &a.bb, "Bool.");
+    pddlOptsEnum(opts, "mode", 0x0, &a.mode, "Mode.",
+                 "x", MS_X, "Mode x.",
+                 "y", MS_Y, "Mode y.",
+                 "z", MS_Z, "Mode z.",
+                 NULL);
+    pddlOptsStr(opts, "file", 0x0, &a.file, "File.");
+    pddlOptsSizeT(opts, "mem", 0x0, &a.mem, "Memory.");
+    pddlOptsMultiSpecEnd(opts);
+    struct ms_b b = { 3, 2.5, pddl_true };
+    pddlOptsMultiSpec(opts, "c", 0x0, &b, msBCb, NULL, "Option c.");
+    pddlOptsMultiSpecEnd(opts);
+    pddlOptsMultiFlag(opts, "clr", 0x0, msFlagCb, NULL, "Clear.");
+    pddlOptsMultiBool(opts, "mb", 0x0, msBoolCb, NULL, "Multi bool.");
+    pddlOptsMultiInt(opts, "mi", 0x0, msIntCb, NULL, "Multi int.");
+    pddlOptsMultiEnum(opts, "me", 0x0, msEnumCb, NULL, "Multi enum.",
+                      "x", MS_X, "Value x.",
+                      "y", MS_Y, "Value y.",
+                      NULL);
+    pddlOptsInt(opts, "num", 'n', &g_ca_num, "Number.");
+    pddlOptsAlias(opts, "al", 0x0, "--clr", "--mi", "5", NULL);
+    pddlOptsGroupEnd(opts);
+
+    pddlOptsCmd(opts, CMD_STOP, "stop", "Stop.");
+    pddlOptsAddGroup(opts, grp);
+    pddlOptsStr(opts, "reason", 0x0, &g_ca_reason, "Reason.");
+
+    pddlOptsCmd(opts, CMD_RUN, "run", "Run.");
+    pddlOptsAddGroup(opts, grp);
+    pddlOptsInt(opts, "count", 0x0, &g_ca_count, "Count.");
+    pddlOptsReqStr(opts, "file", &g_ca_file, "File.");
+    pddlOptsCmdDisableOpt(opts, CMD_RUN, dis_id);
+}
+
+/* Adds the implicit argument NAME VAL to the current command */
+static void caAddArg(pddl_opts_t *opts, const char *name, const char *val)
+{
+    pddl_err_t err;
+    pddlErrInit(&err);
+    int ret = pddlOptsCmdAddArg(opts, name, val, &err);
+    assert(ret == 0);
+    assert(!pddlErrIsSet(&err));
+}
+
+/*
+ * Implicit arguments of a command (given by long and short names, global
+ * and group options, ordinary and multi-val options) are parsed right
+ * after the command name, so the callbacks of the user's multi-val
+ * options come after theirs and the user's ordinary options override
+ * theirs. Another command does not get them.
+ */
+TEST_ONCE(opts_cmd_args)
+{
+    pddl_opts_t opts;
+    caSetup(&opts);
+    caAddArg(&opts, "--a", "num=1");
+    caAddArg(&opts, "-n", "3");
+    caAddArg(&opts, "--clr", NULL);
+    caAddArg(&opts, "--no-mb", NULL);
+    caAddArg(&opts, "-v", NULL);
+    caAddArg(&opts, "--count", "8");
+
+    const char *argv[] = { "prog", "run", "--num", "4", "--a", "n=2",
+                           "--mi", "7", "F", NULL };
+    int ret = msParse(&opts, argv);
+    assert(ret == 0);
+    assert(!opts.err);
+    assert(g_ms_ev_size == 5);
+    assert(g_ms_ev[0].kind == 'A' && g_ms_ev[0].a.num == 1);
+    assert(g_ms_ev[1].kind == 'F');
+    assert(g_ms_ev[2].kind == 'M' && !g_ms_ev[2].bval);
+    assert(g_ms_ev[3].kind == 'A' && g_ms_ev[3].a.num == 2);
+    assert(g_ms_ev[4].kind == 'I' && g_ms_ev[4].ival == 7);
+    assert(g_ca_num == 4);
+    assert(g_ca_count == 8);
+    assert(g_ca_verbose);
+    assert(g_ca_file != NULL && strcmp(g_ca_file, "F") == 0);
+    pddlOptsFree(&opts);
+
+    caSetup(&opts);
+    caAddArg(&opts, "--a", "num=1");
+    caAddArg(&opts, "-n", "3");
+    const char *argv2[] = { "prog", "run", "--mi", "7", "F", NULL };
+    ret = msParse(&opts, argv2);
+    assert(ret == 0);
+    assert(g_ms_ev_size == 2);
+    assert(g_ms_ev[0].kind == 'A' && g_ms_ev[0].a.num == 1);
+    assert(g_ms_ev[1].kind == 'I' && g_ms_ev[1].ival == 7);
+    assert(g_ca_num == 3);
+    pddlOptsFree(&opts);
+
+    caSetup(&opts);
+    caAddArg(&opts, "--a", "num=1");
+    caAddArg(&opts, "-n", "3");
+    const char *argv3[] = { "prog", "stop", "--mi", "1", NULL };
+    ret = msParse(&opts, argv3);
+    assert(ret == 0);
+    assert(g_ms_ev_size == 1);
+    assert(g_ms_ev[0].kind == 'I' && g_ms_ev[0].ival == 1);
+    assert(g_ca_num == 0);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * Implicit arguments are parsed as options even if "--" precedes the
+ * command name, also when one of them is an alias; the words after them
+ * are still positional.
+ */
+TEST_ONCE(opts_cmd_args_two_dashes)
+{
+    pddl_opts_t opts;
+    caSetup(&opts);
+    caAddArg(&opts, "--al", NULL);
+    caAddArg(&opts, "--num", "3");
+
+    const char *argv[] = { "prog", "--", "run", "--count", NULL };
+    int ret = msParse(&opts, argv);
+    assert(ret == 0);
+    assert(!opts.err);
+    assert(g_ms_ev_size == 2);
+    assert(g_ms_ev[0].kind == 'F');
+    assert(g_ms_ev[1].kind == 'I' && g_ms_ev[1].ival == 5);
+    assert(g_ca_num == 3);
+    assert(g_ca_count == 0);
+    assert(g_ca_file != NULL && strcmp(g_ca_file, "--count") == 0);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * pddlOptsCmdAddArg() fails with an error for an unknown option, a name
+ * not in the form --long or -s, an option of another command, a value
+ * given for an option without a value, a missing value, and an option
+ * disabled in the command. Nothing is added on failure.
+ */
+TEST_ONCE(opts_cmd_args_err)
+{
+    pddl_opts_t opts;
+    caSetup(&opts);
+
+    struct {
+        const char *name;
+        const char *val;
+        const char *msg;
+    } cases[] = {
+        { "--unknown", NULL, "Unknown option --unknown" },
+        { "num", "1", "Unknown option num" },
+        { "-num", "1", "Unknown option -num" },
+        { "--reason", "x", "Unknown option --reason" },
+        { "--verbose", "1", "does not take a value" },
+        { "--clr", "x", "does not take a value" },
+        { "--c", "-", "does not take a value" },
+        { "--al", "x", "does not take a value" },
+        { "--num", NULL, "requires a value" },
+        { "--a", NULL, "requires a value" },
+        { "--dis", NULL, "not allowed in the command run" },
+    };
+    int cases_size = sizeof(cases) / sizeof(cases[0]);
+    for (int i = 0; i < cases_size; ++i){
+        pddl_err_t err;
+        pddlErrInit(&err);
+        int ret = pddlOptsCmdAddArg(&opts, cases[i].name, cases[i].val, &err);
+        assert(ret == -1);
+        assert(pddlErrIsSet(&err));
+        assert(strstr(pddlErrMsg(&err), cases[i].msg) != NULL);
+    }
+
+    const char *argv[] = { "prog", "run", "F", NULL };
+    int ret = msParse(&opts, argv);
+    assert(ret == 0);
+    assert(g_ms_ev_size == 0);
+    assert(g_ca_num == 0);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * An implicit argument with an invalid value is accepted by
+ * pddlOptsCmdAddArg() and gives an ordinary parse error.
+ */
+TEST_ONCE(opts_cmd_args_bad_val)
+{
+    pddl_opts_t opts;
+    caSetup(&opts);
+    caAddArg(&opts, "--num", "abc");
+    caAddArg(&opts, "--a", "bad=1");
+
+    const char *argv[] = { "prog", "run", "F", NULL };
+    int ret = msParse(&opts, argv);
+    assert(ret != 0);
+    assert(opts.err);
+    assert(opts.err_msg != NULL);
+    assert(strstr(opts.err_msg, "'abc'") != NULL);
+    pddlOptsFree(&opts);
+}
+
+/* -----------------------------------------------------------------------
+ * The "[Currently set: ...]" line
+ * ----------------------------------------------------------------------- */
+
+/* Template of the multi-spec option --p with all parameter types */
+struct pc_all {
+    int i;
+    uint32_t u;
+    size_t z;
+    float f;
+    double d;
+    pddl_bool_t b;
+    int e;
+    char *s;
+    char *s2;
+    pddl_cost_t c;
+    pddl_num_t n;
+};
+
+/* One recorded callback call */
+struct pc_event {
+    /* 'P' (--p), 'F' (--f), 'B' (--b), 'I' (--i), 'E' (--e), 'G' (--gm) */
+    char kind;
+    struct pc_all p;
+    int ival;
+    pddl_bool_t bval;
+};
+
+#define PC_MAX_EVENTS 16
+static struct pc_event g_pc_ev[PC_MAX_EVENTS];
+static int g_pc_ev_size;
+static char *g_pc_file;
+static int g_pc_o;
+static int g_pc_plain;
+
+static struct pc_event *pcEventAdd(char kind)
+{
+    assert(g_pc_ev_size < PC_MAX_EVENTS);
+    struct pc_event *e = g_pc_ev + g_pc_ev_size++;
+    memset(e, 0, sizeof(*e));
+    e->kind = kind;
+    return e;
+}
+
+static void pcPCb(pddl_opts_t *o, const void *val, void *data)
+{
+    (void)o;
+    (void)data;
+    memcpy(&pcEventAdd('P')->p, val, sizeof(struct pc_all));
+}
+
+static void pcFCb(pddl_opts_t *o, void *data)
+{
+    (void)o;
+    (void)data;
+    pcEventAdd('F');
+}
+
+static void pcBCb(pddl_opts_t *o, pddl_bool_t val, void *data)
+{
+    (void)o;
+    (void)data;
+    pcEventAdd('B')->bval = val;
+}
+
+static void pcICb(pddl_opts_t *o, int val, void *data)
+{
+    (void)o;
+    pcEventAdd(*(const char *)data)->ival = val;
+}
+
+/*
+ * Registers:
+ *   global (unnamed default group): --verbose (bool)
+ *   global group "Global Multi": --gm (multi int)
+ *   group "Current": --p PARAMS (all parameter types), --f (multi flag),
+ *     --b (multi bool), --i (multi int), --e {x|y} (multi enum), --o (int)
+ *   group "Plain": --plain (int)
+ *   command stop: groups Current and Plain
+ *   command run: groups Current and Plain, required argument file
+ */
+static void pcSetup(pddl_opts_t *opts)
+{
+    static pddl_bool_t verbose;
+    static const char kind_i = 'I';
+    static const char kind_e = 'E';
+    static const char kind_g = 'G';
+
+    pddlOptsInit(opts);
+    g_pc_ev_size = 0;
+    g_pc_file = NULL;
+    g_pc_o = 0;
+    g_pc_plain = 0;
+
+    pddlOptsBool(opts, "verbose", 0x0, &verbose, "Verbose.");
+    int grp_gm = pddlOptsGroup(opts, "Global Multi", NULL);
+    pddlOptsMultiInt(opts, "gm", 0x0, pcICb, (void *)&kind_g, "Multi int.");
+    pddlOptsGroupEnd(opts);
+    pddlOptsAddGroup(opts, grp_gm);
+
+    int grp_cur = pddlOptsGroup(opts, "Current", "Group with multi-vals.");
+    struct pc_all p;
+    memset(&p, 0, sizeof(p));
+    p.i = 1;
+    p.u = 2;
+    p.z = 3;
+    p.f = -1.f;
+    p.d = 2.5;
+    p.b = pddl_true;
+    p.e = MS_X;
+    p.s = NULL;
+    p.s2 = "def";
+    p.c.cost = 0;
+    p.c.zero_cost = 0;
+    pddlNumSetIntDelta(&p.n, 10, -1);
+    pddlOptsMultiSpec(opts, "p", 0x0, &p, pcPCb, NULL, "All types.");
+    int id = pddlOptsInt(opts, "i", 0x0, &p.i, "Int.");
+    pddlOptsAddName(opts, id, "ii");
+    pddlOptsUInt32(opts, "u", 0x0, &p.u, "UInt32.");
+    pddlOptsSizeT(opts, "z", 0x0, &p.z, "Size.");
+    pddlOptsFlt(opts, "f", 0x0, &p.f, "Float.");
+    pddlOptsDbl(opts, "d", 0x0, &p.d, "Double.");
+    pddlOptsBool(opts, "b", 0x0, &p.b, "Bool.");
+    pddlOptsEnum(opts, "e", 0x0, &p.e, "Enum.",
+                 "x", MS_X, "Value x.",
+                 "y", MS_Y, "Value y.",
+                 NULL);
+    pddlOptsStr(opts, "s", 0x0, &p.s, "Str.");
+    pddlOptsStr(opts, "s2", 0x0, &p.s2, "Str 2.");
+    pddlOptsCost(opts, "c", 0x0, &p.c, "Cost.");
+    pddlOptsNum(opts, "n", 0x0, &p.n, "Num.");
+    pddlOptsMultiSpecEnd(opts);
+    id = pddlOptsMultiFlag(opts, "f", 0x0, pcFCb, NULL, "Flag.");
+    pddlOptsAddName(opts, id, "ff");
+    pddlOptsMultiBool(opts, "b", 0x0, pcBCb, NULL, "Multi bool.");
+    pddlOptsMultiInt(opts, "i", 0x0, pcICb, (void *)&kind_i, "Multi int.");
+    pddlOptsMultiEnum(opts, "e", 0x0, pcICb, (void *)&kind_e, "Multi enum.",
+                      "x", MS_X, "Value x.",
+                      "y", MS_Y, "Value y.",
+                      NULL);
+    pddlOptsInt(opts, "o", 0x0, &g_pc_o, "Ordinary int.");
+    pddlOptsGroupEnd(opts);
+
+    int grp_plain = pddlOptsGroup(opts, "Plain", "Group without multi-vals.");
+    pddlOptsInt(opts, "plain", 0x0, &g_pc_plain, "Plain int.");
+    pddlOptsGroupEnd(opts);
+
+    pddlOptsCmd(opts, CMD_STOP, "stop", "Stop.");
+    pddlOptsAddGroup(opts, grp_cur);
+    pddlOptsAddGroup(opts, grp_plain);
+
+    pddlOptsCmd(opts, CMD_RUN, "run", "Run.");
+    pddlOptsAddGroup(opts, grp_cur);
+    pddlOptsAddGroup(opts, grp_plain);
+    pddlOptsReqStr(opts, "file", &g_pc_file, "File.");
+}
+
+/* Returns the malloc()ed output of pddlOptsPrintCmd() or pddlOptsPrint() */
+static char *pcHelp(const pddl_opts_t *opts, int cmd_id)
+{
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    if (cmd_id > 0){
+        pddlOptsPrintCmd(opts, "prog", cmd_id, fout);
+    }else{
+        pddlOptsPrint(opts, "prog", pddl_true, fout);
+    }
+    long size = ftell(fout);
+    assert(size > 0);
+    rewind(fout);
+    char *buf = malloc(size + 1);
+    assert(buf != NULL);
+    size_t read = fread(buf, 1, size, fout);
+    assert(read == (size_t)size);
+    buf[size] = 0x0;
+    fclose(fout);
+    return buf;
+}
+
+/*
+ * Returns the malloc()ed content of the IDX-th "[Currently set: ...]" line
+ * of HELP (without the brackets and the prefix) with the line breaks and
+ * the indentation of the wrapped line replaced by single spaces, or NULL
+ * if there is no such line. If POS is non-NULL, the offset of the line in
+ * HELP is stored there.
+ */
+static char *pcCurrent(const char *help, int idx, long *pos)
+{
+    const char *prefix = "[Currently set: ";
+    const char *s = strstr(help, prefix);
+    for (int i = 0; i < idx && s != NULL; ++i)
+        s = strstr(s + 1, prefix);
+    if (s == NULL)
+        return NULL;
+    if (pos != NULL)
+        *pos = s - help;
+
+    s += strlen(prefix);
+    const char *end = strchr(s, ']');
+    assert(end != NULL);
+    char *out = malloc(end - s + 1);
+    assert(out != NULL);
+    int len = 0;
+    for (const char *c = s; c < end; ++c){
+        if (*c == '\n'){
+            out[len++] = ' ';
+            while (c + 1 < end && c[1] == ' ')
+                ++c;
+        }else{
+            out[len++] = *c;
+        }
+    }
+    out[len] = 0x0;
+    return out;
+}
+
+static const char *pc_argv[] = {
+    "prog", "run",
+    "--p", "-",
+    "--ff",
+    "--gm", "2",
+    "--o", "3",
+    "--p", "ii=-3,u=7,z=9,f=1234567,d=0.1,b=off,e=y,s=\"a,b\","
+           "s2='x\"y',c=5:2,n=2.5",
+    "--no-b",
+    "--b",
+    "--i", "-4",
+    "--e", "y",
+    "--plain", "1",
+    "F",
+    NULL
+};
+
+static const char *pc_expected =
+    "--p i=1,u=2,z=3,f=-1,d=2.5,b=on,e=x,s2=def,c=0:0,n=10-1e"
+    " --f"
+    " --p i=-3,u=7,z=9,f=1234567,d=0.1,b=off,e=y,s=\"a,b\",s2='x\"y',"
+    "c=5:2,n=2.5"
+    " --no-b --b --i -4 --e y";
+
+/*
+ * The help of the parsed command shows "[Currently set: ...]" for each
+ * group with a multi-val option: the occurrences of its multi-val options
+ * in parse order and in their typed forms (primary names, all parameters,
+ * NULL strings left out, quoted strings), or "(nothing)". Groups without
+ * multi-val options have no such line, and in the full help the line is
+ * shown only for the parsed command, not for another command sharing the
+ * group.
+ */
+TEST_ONCE(opts_print_current)
+{
+    pddl_opts_t opts;
+    pcSetup(&opts);
+    int ret = msParse(&opts, pc_argv);
+    assert(ret == 0);
+    assert(!opts.err);
+
+    char *help = pcHelp(&opts, CMD_RUN);
+    char *gm = pcCurrent(help, 0, NULL);
+    assert(gm != NULL && strcmp(gm, "--gm 2") == 0);
+    char *cur = pcCurrent(help, 1, NULL);
+    assert(cur != NULL && strcmp(cur, pc_expected) == 0);
+    assert(pcCurrent(help, 2, NULL) == NULL);
+    // The line is right below the group description
+    assert(strstr(help, "Group with multi-vals.\n    [Currently set: ")
+                != NULL);
+    free(gm);
+    free(cur);
+    free(help);
+
+    help = pcHelp(&opts, -1);
+    long pos_gm, pos_cur;
+    gm = pcCurrent(help, 0, &pos_gm);
+    cur = pcCurrent(help, 1, &pos_cur);
+    assert(gm != NULL && strcmp(gm, "--gm 2") == 0);
+    assert(cur != NULL && strcmp(cur, pc_expected) == 0);
+    assert(pcCurrent(help, 2, NULL) == NULL);
+    const char *stop = strstr(help, "COMMAND stop");
+    const char *run = strstr(help, "COMMAND run");
+    assert(stop != NULL && run != NULL && stop < run);
+    assert(help + pos_gm < stop);
+    assert(help + pos_cur > run);
+    free(gm);
+    free(cur);
+    free(help);
+    pddlOptsFree(&opts);
+
+    // Nothing parsed
+    pcSetup(&opts);
+    const char *argv[] = { "prog", "run", "F", NULL };
+    ret = msParse(&opts, argv);
+    assert(ret == 0);
+    help = pcHelp(&opts, CMD_RUN);
+    gm = pcCurrent(help, 0, NULL);
+    cur = pcCurrent(help, 1, NULL);
+    assert(gm != NULL && strcmp(gm, "(nothing)") == 0);
+    assert(cur != NULL && strcmp(cur, "(nothing)") == 0);
+    assert(pcCurrent(help, 2, NULL) == NULL);
+    free(gm);
+    free(cur);
+    free(help);
+    pddlOptsFree(&opts);
+}
+
+/* Returns true if the two recorded events are equal */
+static pddl_bool_t pcEventEq(const struct pc_event *a,
+                             const struct pc_event *b)
+{
+    if (a->kind != b->kind || a->ival != b->ival || a->bval != b->bval)
+        return pddl_false;
+    if (a->kind != 'P')
+        return pddl_true;
+    const struct pc_all *x = &a->p;
+    const struct pc_all *y = &b->p;
+    if ((x->s == NULL) != (y->s == NULL))
+        return pddl_false;
+    if (x->s != NULL && strcmp(x->s, y->s) != 0)
+        return pddl_false;
+    return x->i == y->i
+            && x->u == y->u
+            && x->z == y->z
+            && x->f == y->f
+            && x->d == y->d
+            && x->b == y->b
+            && x->e == y->e
+            && strcmp(x->s2, y->s2) == 0
+            && x->c.cost == y->c.cost
+            && x->c.zero_cost == y->c.zero_cost
+            && pddlNumEq(&x->n, &y->n);
+}
+
+/*
+ * The sequence printed in "[Currently set: ...]", parsed again, gives the
+ * same callback calls with the same values, including float values that
+ * need more than 6 significant digits.
+ */
+TEST_ONCE(opts_print_current_roundtrip)
+{
+    pddl_opts_t opts;
+    pcSetup(&opts);
+    int ret = msParse(&opts, pc_argv);
+    assert(ret == 0);
+    char *help = pcHelp(&opts, CMD_RUN);
+    char *cur = pcCurrent(help, 1, NULL);
+    assert(cur != NULL);
+    free(help);
+
+    // Events of the multi-val options of the group Current only
+    struct pc_event ev[PC_MAX_EVENTS];
+    int ev_size = 0;
+    for (int i = 0; i < g_pc_ev_size; ++i){
+        if (g_pc_ev[i].kind != 'G')
+            ev[ev_size++] = g_pc_ev[i];
+    }
+    // The strings are still owned by opts, so it is freed at the end
+
+    // The printed values contain no spaces, so the words are separated by
+    // single spaces
+    const char *argv[64];
+    int argc = 0;
+    argv[argc++] = "prog";
+    argv[argc++] = "run";
+    for (char *w = strtok(cur, " "); w != NULL; w = strtok(NULL, " ")){
+        assert(argc < 62);
+        argv[argc++] = w;
+    }
+    argv[argc++] = "F";
+    argv[argc] = NULL;
+
+    pddl_opts_t opts2;
+    pcSetup(&opts2);
+    ret = msParse(&opts2, argv);
+    assert(ret == 0);
+    assert(!opts2.err);
+    assert(g_pc_ev_size == ev_size);
+    for (int i = 0; i < ev_size; ++i)
+        assert(pcEventEq(ev + i, g_pc_ev + i));
+
+    pddlOptsFree(&opts2);
+    free(cur);
+    pddlOptsFree(&opts);
+}
+
+/*
+ * [value: ...] of float and double options prints the shortest form that
+ * is parsed back to the same value (at least the 6 digits of %g).
+ */
+TEST_ONCE(opts_print_float_roundtrip)
+{
+    pddl_opts_t opts;
+    pddlOptsInit(&opts);
+    float f1 = 1234567.f;
+    float f2 = 0.1f;
+    double d1 = 0.1 + 0.2;
+    double d2 = 2.5;
+    pddlOptsFlt(&opts, "f1", 0x0, &f1, "Float 1.");
+    pddlOptsFlt(&opts, "f2", 0x0, &f2, "Float 2.");
+    pddlOptsDbl(&opts, "d1", 0x0, &d1, "Double 1.");
+    pddlOptsDbl(&opts, "d2", 0x0, &d2, "Double 2.");
+
+    char *help = pcHelp(&opts, -1);
+    assert(strstr(help, "--f1 FLOAT [value: 1234567]\n") != NULL);
+    assert(strstr(help, "--f2 FLOAT [value: 0.1]\n") != NULL);
+    assert(strstr(help, "--d1 FLOAT [value: 0.30000000000000004]\n")
+                != NULL);
+    assert(strstr(help, "--d2 FLOAT [value: 2.5]\n") != NULL);
+    free(help);
+    pddlOptsFree(&opts);
 }
