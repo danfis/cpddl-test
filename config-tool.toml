@@ -2748,6 +2748,10 @@ lplan-lazy-hadd = ["lplan", "lazy", "hadd", "stdout"]
 lplan-astar-blind = ["lplan", "astar", "blind", "stdout"]
 lplan-astar-hmax = ["lplan", "astar", "hmax", "stdout"]
 lplan-astar-homo-lmc = ["lplan", "astar", "homo-lmc", "stdout"]
+lplan-gbfs-ff-anytime = ["lplan", "gbfs", "ff", "<OUT>plan", "--anytime"]
+lplan-lazy-ff-anytime = ["lplan", "lazy", "ff", "<OUT>plan", "--anytime"]
+lplan-astar-hmax-anytime = ["lplan", "astar", "hmax", "<OUT>plan", "--anytime"]
+lplan-astar-blind-bound = ["lplan", "astar", "blind", "stdout", "--plan-cost-upper-bound", "0-1e"]
 
 # --- gplan ---
 gplan-gbfs-ff = ["gplan", "gbfs", "ff", "stdout"]
@@ -2824,6 +2828,9 @@ lplan-lazy-ff = ["ipc-2014/seq-opt/transport/p01"]
 lplan-lazy-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-blind = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-hmax = ["ipc-2014/seq-opt/transport/p01"]
+lplan-gbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-lazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-astar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
 "regex:^translate.*$" = [
     "ipc-2023/num/counters/pfile1",
@@ -2923,14 +2930,14 @@ def planCost(path):
     with open(path, 'r') as f:
         for line in f:
             if line.startswith(';; Cost:'):
-                return int(line.split(':')[1])
+                return line.split(':', 1)[1].strip()
     raise Exception('no cost in ' + path)
 for i, path in enumerate(files):
     if path != '%s.%05d' % (fn, i + 1):
         raise Exception('anytime plan files are not consecutive: ' + path)
 costs = [planCost(path) for path in files]
 for prev, cur in zip(costs, costs[1:]):
-    if cur >= prev:
+    if float(cur) >= float(prev):
         raise Exception('anytime plan costs do not decrease: %s' % costs)
 if os.stat(fn).st_ino != os.stat(files[-1]).st_ino:
     raise Exception('OUT is not a hard link of the last plan')
@@ -2950,7 +2957,21 @@ with open(out, 'w') as f:
     if optimal:
         print('Optimal plan found.', file = f)
         print('Plans: %d' % len(costs), file = f)
-        print('Cost: %d' % costs[-1], file = f)
+        print('Cost: %s' % costs[-1], file = f)
+"""
+
+# Appends the final result of the search from the log to the output
+# (without the log prefix), e.g., "No plan within the bound.".
+search-result-into-out = """
+results = ['No plan within the bound.', 'Problem is unsolvable.',
+           'Search space exhausted: no plan found.', 'Optimal plan found.']
+with open(log, 'r') as f:
+    lines = [l.strip() for l in f]
+with open(out, 'a') as f:
+    for line in lines:
+        for res in results:
+            if line.endswith(': ' + res):
+                print(res, file = f)
 """
 
 merge-into-out = """
@@ -3016,3 +3037,7 @@ gplan-gbfs-ff-anytime = "script:plan-anytime-check"
 gplan-lazy-ff-anytime = "script:plan-anytime-check"
 gplan-gbfs-ff-reopen-anytime = "script:plan-anytime-check"
 gplan-astar-lmc-anytime = "script:plan-anytime-check"
+lplan-gbfs-ff-anytime = "script:plan-anytime-check"
+lplan-lazy-ff-anytime = "script:plan-anytime-check"
+lplan-astar-hmax-anytime = "script:plan-anytime-check"
+lplan-astar-blind-bound = "script:search-result-into-out"
