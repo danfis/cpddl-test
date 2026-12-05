@@ -11,7 +11,7 @@ static void testOptimalSearch(const pddl_search_config_t *cfg)
     pddl_search_t *search;
     search = pddlSearchNew(cfg, &C.err);
     int ret = pddlSearchInitStep(search, &C.err);
-    assert(ret != PDDL_SEARCH_ABORT);
+    assert(ret != PDDL_SEARCH_ERR);
     while (ret == PDDL_SEARCH_CONT){
         ret = pddlSearchStep(search, &C.err);
     }
@@ -42,7 +42,7 @@ static void testGreedySearch(const pddl_search_config_t *cfg)
     pddl_search_t *search;
     search = pddlSearchNew(cfg, &C.err);
     int ret = pddlSearchInitStep(search, &C.err);
-    assert(ret != PDDL_SEARCH_ABORT);
+    assert(ret != PDDL_SEARCH_ERR);
     while (ret == PDDL_SEARCH_CONT){
         ret = pddlSearchStep(search, &C.err);
     }
@@ -159,7 +159,7 @@ static int runSearch(const pddl_search_config_t *cfg, pddl_search_stat_t *stat)
     pddl_search_t *search = pddlSearchNew(cfg, &C.err);
     assert(search != NULL);
     int ret = pddlSearchInitStep(search, &C.err);
-    assert(ret != PDDL_SEARCH_ABORT);
+    assert(ret != PDDL_SEARCH_ERR);
     while (ret == PDDL_SEARCH_CONT)
         ret = pddlSearchStep(search, &C.err);
     pddlSearchStat(search, stat);
@@ -430,8 +430,8 @@ static void initFDRWithOpCost(pddl_fdr_t *fdr, int cost)
  * Blind A* on the task with all operator costs set to INT_MAX / 2: the
  * g-values of states up to the depth 2 fit into int, deeper states have
  * saturated g-values. A* either finds a plan of length at most 2, or it
- * terminates with PDDL_SEARCH_ABORT on the first popped state with a
- * saturated f-value.
+ * fails with PDDL_SEARCH_ERR (with the error set) on the first popped state
+ * with a saturated f-value.
  */
 TEST(search_astar_saturated_cost, search)
 {
@@ -471,7 +471,8 @@ TEST(search_astar_saturated_cost, search)
             pddlPlanFree(&plan);
         }
         break;
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
+        assert(pddlErrIsSet(&C.err));
         assert(pddlNumIsHuge(&stat.last_f_value));
         assert(stat.expanded > 0);
         break;
@@ -483,8 +484,8 @@ TEST(search_astar_saturated_cost, search)
 
 /*
  * Weighted A* with LM-cut and the weight INT_MAX: f = g + w * h saturates
- * for almost every state, so the search either terminates with
- * PDDL_SEARCH_ABORT with a saturated last f-value, or it ends regularly
+ * for almost every state, so the search either fails with PDDL_SEARCH_ERR
+ * (with the error set) and a saturated last f-value, or it ends regularly
  * (with a valid plan if found).
  */
 TEST(search_wastar_saturated_weight, search)
@@ -523,7 +524,8 @@ TEST(search_wastar_saturated_weight, search)
             pddlPlanFree(&plan);
         }
         break;
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
+        assert(pddlErrIsSet(&C.err));
         assert(pddlNumIsHuge(&stat.last_f_value));
         break;
     }
@@ -535,7 +537,7 @@ TEST(search_wastar_saturated_weight, search)
 /*
  * GBFS (guided by FF computed on the original task) on the task with all
  * operator costs set to INT_MAX / 2: the saturated g-values do not affect
- * the greedy search, which never aborts and finds a plan iff it finds one
+ * the greedy search, which never fails and finds a plan iff it finds one
  * on the original task.
  */
 TEST(search_gbfs_saturated_cost, search)
@@ -555,7 +557,7 @@ TEST(search_gbfs_saturated_cost, search)
 
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:
@@ -609,7 +611,7 @@ static void assertNoPlanWithinUpperBound(const pddl_search_config_t *cfg)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_FOUND:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:
@@ -645,7 +647,7 @@ TEST(search_astar_upper_bound, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_EXHAUSTED:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -658,7 +660,7 @@ TEST(search_astar_upper_bound, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_FOUND:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:
@@ -694,7 +696,7 @@ TEST(search_gbfs_upper_bound, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_EXHAUSTED:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -706,7 +708,7 @@ TEST(search_gbfs_upper_bound, search)
     ret = runSearchPlan(&cfg, &stat, &cost);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:
@@ -767,7 +769,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_EXHAUSTED:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -782,7 +784,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_EXHAUSTED:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -797,7 +799,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_FOUND:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:
@@ -838,7 +840,7 @@ TEST(search_wastar_upper_bound_no_f_stop, search)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_EXHAUSTED:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -888,7 +890,7 @@ static int runAnytime(const pddl_search_config_t *cfg, int *num_plans)
     switch (ret){
     case PDDL_SEARCH_CONT:
     case PDDL_SEARCH_FOUND:
-    case PDDL_SEARCH_ABORT:
+    case PDDL_SEARCH_ERR:
         assert(0);
         break;
     case PDDL_SEARCH_EXHAUSTED:

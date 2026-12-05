@@ -205,9 +205,9 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
         pddlErrPrint(&C.err, 1, stderr);
         assert(0 && "pddlLiftedSearchNew failed");
     }
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search);
+    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
     while (st == PDDL_LIFTED_SEARCH_CONT)
-        st = pddlLiftedSearchStep(search);
+        st = pddlLiftedSearchStep(search, &C.err);
 
     if (st == PDDL_LIFTED_SEARCH_FOUND
             && search_alg != PDDL_LIFTED_SEARCH_ASTAR){
@@ -242,15 +242,15 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
         assert(C.optimal_cost < 0);
         printf("Unsolvable\n");
         break;
-    case PDDL_LIFTED_SEARCH_ABORT:
-        if (pddlErrIsSet(&C.err))
-            pddlErrPrint(&C.err, 1, stderr);
-        // Aborting is the expected outcome of a violated enforcement
+    case PDDL_LIFTED_SEARCH_ERR:
+        assert(pddlErrIsSet(&C.err));
+        pddlErrPrint(&C.err, 1, stderr);
+        // An error is the expected outcome of a violated enforcement
         if (enforce_non_decreasing_state_metric){
-            printf("Aborted\n");
+            printf("Error\n");
             break;
         }
-        assert(0 && "ABORT status");
+        assert(0 && "ERR status");
         break;
     case PDDL_LIFTED_SEARCH_CONT:
         assert(0);
@@ -450,10 +450,10 @@ static void runLiftedAnytime(pddl_lifted_heur_t *heur,
     pddl_lifted_search_t *search = liftedSearchNew(heur, alg, NULL);
     *num_plans = 0;
     pddlNumSetInf(last_cost);
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search);
+    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
     for (;;){
         while (st == PDDL_LIFTED_SEARCH_CONT)
-            st = pddlLiftedSearchStep(search);
+            st = pddlLiftedSearchStep(search, &C.err);
         if (st != PDDL_LIFTED_SEARCH_FOUND)
             break;
 
@@ -468,17 +468,17 @@ static void runLiftedAnytime(pddl_lifted_heur_t *heur,
         int ret = pddlNumSubToErr(&bound, last_cost, &pddl_num_eps, &C.err);
         assert(ret == 0);
         pddlLiftedSearchSetPlanCostUpperBound(search, &bound);
-        st = pddlLiftedSearchStep(search);
+        st = pddlLiftedSearchStep(search, &C.err);
     }
     switch (st){
     case PDDL_LIFTED_SEARCH_CONT:
     case PDDL_LIFTED_SEARCH_FOUND:
         assert(0);
         break;
-    case PDDL_LIFTED_SEARCH_ABORT:
-        if (pddlErrIsSet(&C.err))
-            pddlErrPrint(&C.err, 1, stderr);
-        assert(0 && "ABORT status");
+    case PDDL_LIFTED_SEARCH_ERR:
+        assert(pddlErrIsSet(&C.err));
+        pddlErrPrint(&C.err, 1, stderr);
+        assert(0 && "ERR status");
         break;
     case PDDL_LIFTED_SEARCH_EXHAUSTED:
         break;
@@ -556,9 +556,9 @@ liftedAStarWithBound(const pddl_num_t *bound, pddl_num_t *cost)
     assertLiftedHeur(heur);
     pddl_lifted_search_t *search
             = liftedSearchNew(heur, PDDL_LIFTED_SEARCH_ASTAR, bound);
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search);
+    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
     while (st == PDDL_LIFTED_SEARCH_CONT)
-        st = pddlLiftedSearchStep(search);
+        st = pddlLiftedSearchStep(search, &C.err);
     if (st == PDDL_LIFTED_SEARCH_FOUND){
         const pddl_lifted_plan_t *plan = pddlLiftedSearchPlan(search);
         int val = validateLiftedPlan(plan);
