@@ -175,7 +175,7 @@ static int runSearch(const pddl_search_config_t *cfg, pddl_search_stat_t *stat)
         cost = plan.cost;
         pddlPlanFree(&plan);
     }else{
-        assert(ret == PDDL_SEARCH_UNSOLVABLE);
+        assert(ret == PDDL_SEARCH_EXHAUSTED);
     }
     pddlSearchDel(search);
     return cost;
@@ -454,7 +454,7 @@ TEST(search_astar_saturated_cost, search)
     case PDDL_SEARCH_CONT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         assert(C.optimal_cost < 0);
         assert(pddlNumIsFinite(&stat.last_f_value));
         break;
@@ -507,7 +507,7 @@ TEST(search_wastar_saturated_weight, search)
     case PDDL_SEARCH_CONT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         assert(C.optimal_cost < 0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -558,7 +558,7 @@ TEST(search_gbfs_saturated_cost, search)
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         assert(orig_cost < 0);
         break;
     case PDDL_SEARCH_FOUND:
@@ -612,7 +612,7 @@ static void assertNoPlanWithinUpperBound(const pddl_search_config_t *cfg)
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         break;
     }
 }
@@ -644,7 +644,7 @@ TEST(search_astar_upper_bound, search)
     pddl_search_status_t ret = runSearchPlan(&cfg, &stat, &cost);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
@@ -661,7 +661,7 @@ TEST(search_astar_upper_bound, search)
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         if (C.optimal_cost > 0)
             assert(stat.pruned_by_upper_bound > 0);
         break;
@@ -693,7 +693,7 @@ TEST(search_gbfs_upper_bound, search)
     pddl_search_status_t ret = runSearchPlan(&cfg, &stat, &cost);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
@@ -709,7 +709,7 @@ TEST(search_gbfs_upper_bound, search)
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         break;
     case PDDL_SEARCH_FOUND:
         assert(cost == C.optimal_cost);
@@ -733,7 +733,7 @@ TEST(search_upper_bound_negative, search)
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
     pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
-    assert(ret == PDDL_SEARCH_UNSOLVABLE);
+    assert(ret == PDDL_SEARCH_EXHAUSTED);
     pddl_search_stat_t stat;
     pddlSearchStat(search, &stat);
     assert(stat.expanded == 0);
@@ -766,7 +766,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     pddl_search_status_t ret = runSearchPlan(&cfg, &stat_stop, &cost_stop);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
@@ -781,7 +781,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     ret = runSearchPlan(&cfg, &stat, &cost);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
@@ -800,7 +800,7 @@ TEST(search_astar_upper_bound_f_stop, search)
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
         // Either stopped on the f-value, or the open list was exhausted
         // because all successors were pruned by their g-values
         if (C.optimal_cost > 0){
@@ -837,7 +837,7 @@ TEST(search_wastar_upper_bound_no_f_stop, search)
     pddl_search_status_t ret = runSearchPlan(&cfg, &stat, &cost);
     switch (ret){
     case PDDL_SEARCH_CONT:
-    case PDDL_SEARCH_UNSOLVABLE:
+    case PDDL_SEARCH_EXHAUSTED:
     case PDDL_SEARCH_ABORT:
         assert(0);
         break;
@@ -847,4 +847,177 @@ TEST(search_wastar_upper_bound_no_f_stop, search)
     }
 
     pddlHeurDel(heur);
+}
+
+/* Runs the search configured by CFG in the anytime mode: after every found
+ * plan, it validates the plan, asserts that it is strictly cheaper than the
+ * previous one, lowers the upper bound on the plan cost to cost - eps, and
+ * continues the search. It asserts that the search ends with
+ * PDDL_SEARCH_EXHAUSTED, stores the number of found plans in *NUM_PLANS,
+ * and returns the cost of the last plan (-1 if no plan was found). */
+static int runAnytime(const pddl_search_config_t *cfg, int *num_plans)
+{
+    pddl_search_t *search = pddlSearchNew(cfg, &C.err);
+    assert(search != NULL);
+    *num_plans = 0;
+    int last_cost = -1;
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    for (;;){
+        while (ret == PDDL_SEARCH_CONT)
+            ret = pddlSearchStep(search, &C.err);
+        if (ret != PDDL_SEARCH_FOUND)
+            break;
+
+        pddl_plan_t plan;
+        pddlPlanInit(&plan);
+        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
+        assert(eret == 0);
+        int val = validateGroundPlan(&C.fdr, &plan);
+        assert(val == 0);
+        assert(last_cost < 0 || plan.cost < last_cost);
+        last_cost = plan.cost;
+        ++*num_plans;
+        pddlPlanFree(&plan);
+
+        pddl_num_t bound;
+        pddlNumSetIntDelta(&bound, last_cost, -1);
+        pddlSearchSetPlanCostUpperBound(search, &bound);
+        ret = pddlSearchStep(search, &C.err);
+    }
+    pddlSearchLogFullStats(search, &C.err);
+    switch (ret){
+    case PDDL_SEARCH_CONT:
+    case PDDL_SEARCH_FOUND:
+    case PDDL_SEARCH_ABORT:
+        assert(0);
+        break;
+    case PDDL_SEARCH_EXHAUSTED:
+        break;
+    }
+    pddlSearchDel(search);
+    return last_cost;
+}
+
+/* Runs the anytime greedy search ALG with FF with or without re-opening
+ * (REOPEN) and checks the cost of the last plan against the optimal cost:
+ * with re-opening, the search is complete within the bound, so the last
+ * plan must be optimal. Only tasks with a known optimal cost are used. */
+static void searchAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
+{
+    if (C.optimal_cost < 0)
+        return;
+
+    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr = &C.fdr;
+    cfg.alg = alg;
+    cfg.heur = heur;
+    cfg.greedy_reopen_closed_states = reopen;
+
+    int num_plans;
+    int cost = runAnytime(&cfg, &num_plans);
+    assert(num_plans >= 1);
+    if (reopen){
+        assert(cost == C.optimal_cost);
+    }else{
+        assert(cost >= C.optimal_cost);
+    }
+    pddlHeurDel(heur);
+}
+
+/*
+ * Anytime GBFS with FF finds plans with strictly decreasing costs, never
+ * cheaper than the optimal cost, and ends with PDDL_SEARCH_EXHAUSTED.
+ * Only tasks with a known optimal cost are used (the same holds for all
+ * search_anytime_* tests).
+ */
+TEST(search_anytime_gbfs_ff, search)
+{
+    searchAnytimeGreedy(PDDL_SEARCH_GBFS, pddl_false);
+}
+
+/*
+ * Anytime lazy GBFS with FF: the same as search_anytime_gbfs_ff.
+ */
+TEST(search_anytime_lazy_ff, search)
+{
+    searchAnytimeGreedy(PDDL_SEARCH_LAZY, pddl_false);
+}
+
+/*
+ * Anytime GBFS with FF and re-opening of closed states ends with an
+ * optimal plan, i.e., no state within the bound is lost when the search
+ * continues after a goal found in the middle of an expansion.
+ */
+TEST(search_anytime_gbfs_ff_reopen, search)
+{
+    searchAnytimeGreedy(PDDL_SEARCH_GBFS, pddl_true);
+}
+
+/*
+ * Anytime lazy GBFS with FF and re-opening: the same as
+ * search_anytime_gbfs_ff_reopen.
+ */
+TEST(search_anytime_lazy_ff_reopen, search)
+{
+    searchAnytimeGreedy(PDDL_SEARCH_LAZY, pddl_true);
+}
+
+/*
+ * Anytime A* with LM-cut finds exactly one plan, which is optimal, and then
+ * ends with PDDL_SEARCH_EXHAUSTED (the f-values exceed the lowered bound).
+ */
+TEST(search_anytime_astar_lmc, search)
+{
+    if (C.optimal_cost < 0)
+        return;
+
+    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr = &C.fdr;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.heur = heur;
+
+    int num_plans;
+    int cost = runAnytime(&cfg, &num_plans);
+    assert(num_plans == 1);
+    assert(cost == C.optimal_cost);
+    pddlHeurDel(heur);
+}
+
+/*
+ * pddlHeurIsAdmissible() reports the admissibility of the heuristics that
+ * need neither an LP solver nor mutexes.
+ */
+TEST(heur_admissible, search)
+{
+    pddl_heur_t *h;
+
+    h = pddlHeurBlind();
+    assert(pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurDeadEnd();
+    assert(!pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurLMCut(&C.fdr, &C.err);
+    assert(pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurHMax(&C.fdr, &C.err);
+    assert(pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurHAdd(&C.fdr, &C.err);
+    assert(!pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurHFF(&C.fdr, &C.err);
+    assert(!pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
+
+    h = pddlHeurGoalCount(&C.fdr, NULL, &C.err);
+    assert(!pddlHeurIsAdmissible(h));
+    pddlHeurDel(h);
 }
