@@ -2794,6 +2794,8 @@ symb-astar-bw = ["symb-astar", "none", "blind", "stdout"]
 symb-astar-fwbw = ["symb-astar", "blind", "blind", "stdout"]
 symb-gbfs-fw-AI = ["symb-gbfs", "A+I", "none", "stdout"]
 symb-gbfs-fwbw-AI = ["symb-gbfs", "A+I", "blind", "stdout"]
+symb-gbfs-fw-AI-anytime = ["symb-gbfs", "A+I", "none", "<OUT>plan", "--anytime"]
+symb-gbfs-fwbw-AI-anytime = ["symb-gbfs", "A+I", "blind", "<OUT>plan", "--anytime"]
 
 
 # Requirements: map test name -> list of PDDL_{NAME} features that must be
@@ -2815,6 +2817,8 @@ symb-astar-bw             = ["CUDD"]
 symb-astar-fwbw           = ["CUDD"]
 symb-gbfs-fw-AI           = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI         = ["CUDD", "CPLEX"]
+symb-gbfs-fw-AI-anytime   = ["CUDD", "CPLEX"]
+symb-gbfs-fwbw-AI-anytime = ["CUDD", "CPLEX"]
 
 
 # Disabled tasks: map test name -> list of tasks that will be skipped for
@@ -3040,4 +3044,6 @@ gplan-astar-lmc-anytime = "script:plan-anytime-check"
 lplan-gbfs-ff-anytime = "script:plan-anytime-check"
 lplan-lazy-ff-anytime = "script:plan-anytime-check"
 lplan-astar-hmax-anytime = "script:plan-anytime-check"
+symb-gbfs-fw-AI-anytime = "script:plan-anytime-check"
+symb-gbfs-fwbw-AI-anytime = "script:plan-anytime-check"
 lplan-astar-blind-bound = "script:search-result-into-out"
