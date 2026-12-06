@@ -407,3 +407,80 @@ TEST_ONCE(plan_print)
     pddlPlanFree(&plan);
     taskFree(&t);
 }
+
+/*
+ * pddlPlanSetEmptyWithInit() and pddlPlanAppendTrans() build a consistent
+ * plan step by step (one more state than operators, the length and the sum
+ * of the costs), and pddlPlanSetEmptyWithInit() resets a non-empty plan,
+ * including one loaded by pddlPlanLoadBacktrack().
+ */
+TEST_ONCE(plan_build)
+{
+    pddl_plan_t plan;
+    pddlPlanInit(&plan);
+
+    pddlPlanSetEmptyWithInit(&plan, 7);
+    assert(plan.state_size == 1);
+    assert(plan.state[0] == 7);
+    assert(plan.length == 0);
+    assert(plan.cost == 0);
+    assert(pddlIVecSize(&plan.op) == 0);
+
+    pddlPlanAppendTrans(&plan, 3, 2, 5);
+    pddlPlanAppendTrans(&plan, 1, 0, 9);
+    pddlPlanAppendTrans(&plan, 3, 4, 2);
+    assert(plan.state_size == 4);
+    assert(plan.state[0] == 7);
+    assert(plan.state[1] == 5);
+    assert(plan.state[2] == 9);
+    assert(plan.state[3] == 2);
+    assertPlanOps(&plan, (int[]){ 3, 1, 3 }, 3);
+    assert(plan.cost == 6);
+
+    // Re-use of the non-empty plan
+    pddlPlanSetEmptyWithInit(&plan, 0);
+    assert(plan.state_size == 1);
+    assert(plan.state[0] == 0);
+    assert(plan.length == 0);
+    assert(plan.cost == 0);
+    assert(pddlIVecSize(&plan.op) == 0);
+    pddlPlanAppendTrans(&plan, 4, 1, 1);
+    assert(plan.state_size == 2);
+    assert(plan.state[1] == 1);
+    assertPlanOps(&plan, (int[]){ 4 }, 1);
+    assert(plan.cost == 1);
+    pddlPlanFree(&plan);
+
+    // Re-use of a plan loaded by backtracking: the built plan equals it
+    task_t t;
+    pddl_state_id_t goal = buildPathTask(&t);
+    pddl_plan_t bt;
+    pddlPlanInit(&bt);
+    pddlPlanLoadBacktrack(&bt, goal, &t.space, &t.app_op);
+    pddlPlanInit(&plan);
+    pddlPlanCopy(&plan, &bt);
+    pddlPlanSetEmptyWithInit(&plan, bt.state[0]);
+    for (int i = 0; i < bt.length; ++i){
+        int op_id = pddlIVecGet(&bt.op, i);
+        pddlPlanAppendTrans(&plan, op_id, t.fdr.op.op[op_id]->cost,
+                            bt.state[i + 1]);
+    }
+    assert(plan.state_size == bt.state_size);
+    for (int i = 0; i < bt.state_size; ++i)
+        assert(plan.state[i] == bt.state[i]);
+    assertPlanOps(&plan, bt.op.v, bt.length);
+    assert(plan.cost == bt.cost);
+    pddlPlanFree(&bt);
+    pddlPlanFree(&plan);
+    taskFree(&t);
+}
+
+/*
+ * pddlPlanAppendTrans() panics on a plan without the initial state.
+ */
+TEST_PANIC_ONCE(plan_append_trans_without_init)
+{
+    pddl_plan_t plan;
+    pddlPlanInit(&plan);
+    pddlPlanAppendTrans(&plan, 0, 1, 1);
+}

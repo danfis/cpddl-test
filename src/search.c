@@ -1,6 +1,8 @@
 #include "test.h"
 #include "context.h"
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 
 TEST(search, fdr)
 {
@@ -1022,4 +1024,150 @@ TEST(heur_admissible, search)
     h = pddlHeurGoalCount(&C.fdr, NULL, &C.err);
     assert(!pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
+}
+
+/** Terminator of (var, val) lists passed to tinyAddOp() */
+#define TINY_END -1
+
+/** Sets the (var, val) pairs from the TINY_END-terminated list VV in PS */
+static void tinySetPartState(pddl_fdr_part_state_t *ps, const int *vv)
+{
+    for (int i = 0; vv[i] != TINY_END; i += 2)
+        pddlFDRPartStateSet(ps, vv[i], vv[i + 1]);
+}
+
+/** Adds an operator to FDR; PRE and EFF are TINY_END-terminated lists of
+ *  (var, val) pairs. */
+static void tinyAddOp(pddl_fdr_t *fdr,
+                      const char *name,
+                      int cost,
+                      const int *pre,
+                      const int *eff)
+{
+    pddl_fdr_op_t *op = pddlFDROpNewEmpty();
+    op->name = PDDL_STRDUP(name);
+    op->cost = cost;
+    tinySetPartState(&op->pre, pre);
+    tinySetPartState(&op->eff, eff);
+    pddlFDROpsAddSteal(&fdr->op, op);
+}
+
+/*
+ * Builds the tiny task of the dump tests: the variables x in {0, 1, 2} and
+ * y in {0, 1}, the initial state (0, 0), the goal (2, 1), and the
+ * operators x01 (cost 1), x12 (cost 1, requires x = 1), and y01 (cost 2).
+ * The optimal plan costs 4.
+ */
+static void tinyTaskInit(pddl_fdr_t *fdr)
+{
+    memset(fdr, 0, sizeof(*fdr));
+    pddlFDRVarsAdd(&fdr->var, 3);
+    pddlFDRVarsAdd(&fdr->var, 2);
+    fdr->init = PDDL_ZALLOC_ARR(int, 2);
+    pddlFDROpsInit(&fdr->op);
+    tinyAddOp(fdr, "x01", 1, (int[]){ 0, 0, TINY_END },
+              (int[]){ 0, 1, TINY_END });
+    tinyAddOp(fdr, "x12", 1, (int[]){ 0, 1, TINY_END },
+              (int[]){ 0, 2, TINY_END });
+    tinyAddOp(fdr, "y01", 2, (int[]){ 1, 0, TINY_END },
+              (int[]){ 1, 1, TINY_END });
+    pddlFDRPartStateInit(&fdr->goal);
+    tinySetPartState(&fdr->goal, (int[]){ 0, 2, 1, 1, TINY_END });
+}
+
+/** Writes the state space of SEARCH into a string; the caller frees it */
+static char *dumpStateSpace(pddl_search_t *search)
+{
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    int ret = pddlSearchWriteStateSpace(search, fout, &C.err);
+    assert(ret == 0);
+    long size = ftell(fout);
+    assert(size >= 0);
+    rewind(fout);
+    char *buf = malloc(size + 1);
+    size_t rsize = fread(buf, 1, size, fout);
+    assert(rsize == (size_t)size);
+    buf[size] = '\0';
+    fclose(fout);
+    return buf;
+}
+
+/** Asserts that the state space of SEARCH is written as EXPECTED */
+static void assertDump(pddl_search_t *search, const char *expected)
+{
+    char *dump = dumpStateSpace(search);
+    if (strcmp(dump, expected) != 0){
+        fprintf(stderr, "Unexpected dump:\n%s\nExpected:\n%s\n",
+                dump, expected);
+        fflush(stderr);
+    }
+    assert(strcmp(dump, expected) == 0);
+    free(dump);
+}
+
+/** Runs blind A* on the tiny task (on the search backend if USE_BACKEND
+ *  is true), dumping the state space before and after the init step, after
+ *  two steps, and at the end, and checks the found plan */
+static void searchDumpTiny(pddl_bool_t use_backend)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.use_backend = use_backend;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    assertDump(search, ";; states: 0\n");
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    assertDump(search, ";; states: 1\n"
+                       "0 -1 0 open 0 0\n");
+
+    for (int i = 0; i < 2; ++i){
+        ret = pddlSearchStep(search, &C.err);
+        assert(ret == PDDL_SEARCH_CONT);
+    }
+    assertDump(search, ";; states: 5\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 closed 1 0\n"
+                       "2 0 2 open 0 1\n"
+                       "3 1 2 open 2 0\n"
+                       "4 1 3 open 1 1\n");
+
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    assertDump(search, ";; states: 6\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 closed 1 0\n"
+                       "2 0 2 closed 0 1\n"
+                       "3 1 2 closed 2 0\n"
+                       "4 1 3 closed 1 1\n"
+                       "5 3 4 closed 2 1\n");
+
+    pddl_plan_t plan;
+    pddlPlanInit(&plan);
+    int eret = pddlSearchExtractPlan(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(plan.cost == 4);
+    assert(plan.length == 3);
+    pddlPlanFree(&plan);
+    pddlSearchDel(search);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchWriteStateSpace() writes the expected state space of blind A*
+ * on a tiny task before and after the init step, in the middle and at the
+ * end of the search, and the search continues after each dump and finds an
+ * optimal plan; the same for the existing implementation and for the one
+ * on the search backend.
+ */
+TEST_ONCE(search_dump_tiny)
+{
+    searchDumpTiny(pddl_false);
+    searchDumpTiny(pddl_true);
 }
