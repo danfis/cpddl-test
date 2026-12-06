@@ -1056,13 +1056,16 @@ static void tinyAddOp(pddl_fdr_t *fdr,
  * Builds the tiny task of the dump tests: the variables x in {0, 1, 2} and
  * y in {0, 1}, the initial state (0, 0), the goal (2, 1), and the
  * operators x01 (cost 1), x12 (cost 1, requires x = 1), and y01 (cost 2).
- * The optimal plan costs 4.
+ * The optimal plan costs 4. If WITH_Y12 is true, y has the third value 2
+ * and the operator y12 (cost 1, requires y = 1) is added as the last one,
+ * so that the goal can be generated before a new successor of the same
+ * state.
  */
-static void tinyTaskInit(pddl_fdr_t *fdr)
+static void tinyTaskInit(pddl_fdr_t *fdr, pddl_bool_t with_y12)
 {
     memset(fdr, 0, sizeof(*fdr));
     pddlFDRVarsAdd(&fdr->var, 3);
-    pddlFDRVarsAdd(&fdr->var, 2);
+    pddlFDRVarsAdd(&fdr->var, (with_y12 ? 3 : 2));
     fdr->init = PDDL_ZALLOC_ARR(int, 2);
     pddlFDROpsInit(&fdr->op);
     tinyAddOp(fdr, "x01", 1, (int[]){ 0, 0, TINY_END },
@@ -1071,6 +1074,10 @@ static void tinyTaskInit(pddl_fdr_t *fdr)
               (int[]){ 0, 2, TINY_END });
     tinyAddOp(fdr, "y01", 2, (int[]){ 1, 0, TINY_END },
               (int[]){ 1, 1, TINY_END });
+    if (with_y12){
+        tinyAddOp(fdr, "y12", 1, (int[]){ 1, 1, TINY_END },
+                  (int[]){ 1, 2, TINY_END });
+    }
     pddlFDRPartStateInit(&fdr->goal);
     tinySetPartState(&fdr->goal, (int[]){ 0, 2, 1, 1, TINY_END });
 }
@@ -1112,7 +1119,7 @@ static void assertDump(pddl_search_t *search, const char *expected)
 static void searchDumpTiny(pddl_bool_t use_backend)
 {
     pddl_fdr_t fdr;
-    tinyTaskInit(&fdr);
+    tinyTaskInit(&fdr, pddl_false);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr = &fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
@@ -1170,4 +1177,91 @@ TEST_ONCE(search_dump_tiny)
 {
     searchDumpTiny(pddl_false);
     searchDumpTiny(pddl_true);
+}
+
+/** Runs GBFS with goal-count on the tiny task with the operator y12 (on the
+ *  search backend if USE_BACKEND is true): the goal (2, 1) is generated
+ *  from (1, 1) before its successor (1, 2); the state space is dumped right
+ *  after it and after the next step, which finishes the interrupted
+ *  expansion */
+static void searchDumpTinyGBFS(pddl_bool_t use_backend)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_true);
+    pddl_heur_t *heur = pddlHeurGoalCount(&fdr, NULL, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.alg = PDDL_SEARCH_GBFS;
+    cfg.heur = heur;
+    cfg.use_backend = use_backend;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    assertDump(search, ";; states: 6\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 open 1 0\n"
+                       "2 0 2 closed 0 1\n"
+                       "3 2 3 closed 1 1\n"
+                       "4 2 3 open 0 2\n"
+                       "5 3 4 open 2 1\n");
+
+    pddl_plan_t plan;
+    pddlPlanInit(&plan);
+    int eret = pddlSearchExtractPlan(search, &plan, &C.err);
+    assert(eret == 0);
+    // y01, x01, x12 via the states 0, 2, 3, 5
+    assert(plan.cost == 4);
+    assert(plan.length == 3);
+    assert(pddlIVecGet(&plan.op, 0) == 2);
+    assert(pddlIVecGet(&plan.op, 1) == 0);
+    assert(pddlIVecGet(&plan.op, 2) == 1);
+    assert(plan.state_size == 4);
+    assert(plan.state[0] == 0 && plan.state[1] == 2);
+    assert(plan.state[2] == 3 && plan.state[3] == 5);
+
+    // The next step only finishes the interrupted expansion
+    pddl_search_stat_t stat1, stat2;
+    pddlSearchStat(search, &stat1);
+    ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    pddlSearchStat(search, &stat2);
+    assert(stat2.steps == stat1.steps + 1);
+    assert(stat2.expanded == stat1.expanded);
+    assertDump(search, ";; states: 7\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 open 1 0\n"
+                       "2 0 2 closed 0 1\n"
+                       "3 2 3 closed 1 1\n"
+                       "4 2 3 open 0 2\n"
+                       "5 3 4 open 2 1\n"
+                       "6 3 4 open 1 2\n");
+
+    // The plan of the found goal is still the same
+    pddl_plan_t plan2;
+    pddlPlanInit(&plan2);
+    eret = pddlSearchExtractPlan(search, &plan2, &C.err);
+    assert(eret == 0);
+    assert(plan2.cost == plan.cost);
+    assert(plan2.length == plan.length);
+    pddlPlanFree(&plan);
+    pddlPlanFree(&plan2);
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchWriteStateSpace() writes the expected state space of GBFS
+ * right after a goal is found in the middle of an expansion and after
+ * the next step, which finishes the expansion; the same for the existing
+ * implementation and for the one on the search backend.
+ */
+TEST_ONCE(search_dump_tiny_gbfs)
+{
+    searchDumpTinyGBFS(pddl_false);
+    searchDumpTinyGBFS(pddl_true);
 }

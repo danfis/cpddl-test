@@ -535,3 +535,128 @@ TEST(search_cmp_tb_dead_end, search)
     c.tb_heur_size = 2;
     cmpRun(&c);
 }
+
+static pddl_heur_t *heurAdd(void)
+{
+    return pddlHeurHAdd(&C.fdr, &C.err);
+}
+
+/* GBFS with HEUR, with or without re-opening and the generation of
+ * successors in the order of the successor generator */
+static void cmpGBFS(cmp_heur_new_fn heur, pddl_bool_t reopen,
+                    pddl_bool_t tree_order, pddl_bool_t anytime)
+{
+    cmp_t c;
+    cmpInit(&c, PDDL_SEARCH_GBFS, heur);
+    c.cfg.greedy_reopen_closed_states = reopen;
+    c.cfg.succ_gen_tree_order = tree_order;
+    c.anytime = anytime;
+    cmpRun(&c);
+}
+
+/* GBFS with FF */
+TEST(search_cmp_gbfs_ff, search)
+{
+    cmpGBFS(heurFF, pddl_false, pddl_false, pddl_false);
+}
+
+/* GBFS with h^add */
+TEST(search_cmp_gbfs_add, search)
+{
+    cmpGBFS(heurAdd, pddl_false, pddl_false, pddl_false);
+}
+
+/* GBFS with FF generating successors in the order of the successor
+ * generator */
+TEST(search_cmp_gbfs_ff_succ_gen_tree_order, search)
+{
+    cmpGBFS(heurFF, pddl_false, pddl_true, pddl_false);
+}
+
+/* GBFS with FF and re-opening of closed states */
+TEST(search_cmp_gbfs_ff_reopen, search)
+{
+    cmpGBFS(heurFF, pddl_true, pddl_false, pddl_false);
+}
+
+/* Blind GBFS (no heuristic object), with and without re-opening */
+TEST(search_cmp_gbfs_blind, search)
+{
+    cmpGBFS(NULL, pddl_false, pddl_false, pddl_false);
+    cmpGBFS(NULL, pddl_true, pddl_false, pddl_false);
+}
+
+/* GBFS with FF on the task with all operator costs set to INT_MAX / 2,
+ * i.e., with saturated g-values */
+TEST(search_cmp_gbfs_saturated_cost, search)
+{
+    pddl_fdr_t fdr;
+    pddlFDRInitCopy(&fdr, &C.fdr);
+    for (int i = 0; i < fdr.op.op_size; ++i)
+        fdr.op.op[i]->cost = INT_MAX / 2;
+    cmp_t c;
+    cmpInit(&c, PDDL_SEARCH_GBFS, heurFF);
+    c.cfg.fdr = &fdr;
+    cmpRun(&c);
+    pddlFDRFree(&fdr);
+}
+
+/* GBFS with FF and the optimal cost as the upper bound on the plan cost,
+ * with and without re-opening */
+TEST(search_cmp_gbfs_upper_bound, search)
+{
+    if (C.optimal_cost < 0)
+        return;
+    for (int reopen = 0; reopen < 2; ++reopen){
+        cmp_t c;
+        cmpInit(&c, PDDL_SEARCH_GBFS, heurFF);
+        c.cfg.greedy_reopen_closed_states = reopen;
+        pddlNumSetInt(&c.cfg.plan_cost_upper_bound, C.optimal_cost);
+        cmpRun(&c);
+    }
+}
+
+/* Anytime GBFS with FF: the expansions interrupted by found goals are
+ * finished in the same way */
+TEST(search_cmp_anytime_gbfs_ff, search)
+{
+    cmpGBFS(heurFF, pddl_false, pddl_false, pddl_true);
+}
+
+/* Anytime GBFS with FF and re-opening */
+TEST(search_cmp_anytime_gbfs_ff_reopen, search)
+{
+    cmpGBFS(heurFF, pddl_true, pddl_false, pddl_true);
+}
+
+/* Anytime blind GBFS with re-opening (many interrupted expansions) */
+TEST(search_cmp_anytime_gbfs_blind_reopen, search)
+{
+    cmpGBFS(NULL, pddl_true, pddl_false, pddl_true);
+}
+
+/* GBFS with FF and the tie-breaking heuristic goal-count, with and without
+ * re-opening, and with dead-end tie-breakers */
+TEST(search_cmp_gbfs_tb, search)
+{
+    for (int reopen = 0; reopen < 2; ++reopen){
+        cmp_t c;
+        cmpInit(&c, PDDL_SEARCH_GBFS, heurFF);
+        c.cfg.greedy_reopen_closed_states = reopen;
+        c.tb_heur[0] = heurGoalCount;
+        c.tb_heur_size = 1;
+        cmpRun(&c);
+    }
+
+    cmp_t c;
+    cmpInit(&c, PDDL_SEARCH_GBFS, heurFF);
+    c.tb_heur[0] = heurGoalCount;
+    c.tb_heur[1] = heurHMax;
+    c.tb_heur_size = 2;
+    cmpRun(&c);
+
+    cmpInit(&c, PDDL_SEARCH_GBFS, NULL);
+    c.tb_heur[0] = heurDeadEnd;
+    c.tb_heur_size = 1;
+    cmpRun(&c);
+}
