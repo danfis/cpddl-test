@@ -3,18 +3,22 @@
 #include <assert.h>
 
 static void checkPlan(const pddl_fdr_t *fdr,
-                      const pddl_ivec_t *plan,
+                      const pddl_plan_op_ids_t *plan,
                       pddl_bool_t check_optimality)
 {
-    int val = validatePlanSeq(fdr, plan);
+    int val = validatePlanOpIDs(fdr, plan);
     assert(val == 0);
 
+    int plan_cost = 0;
+    PDDL_IVEC_FOR_EACH(&plan->op, op_id){
+        const pddl_fdr_op_t *op = fdr->op.op[op_id];
+        plan_cost += op->cost;
+    }
+    pddl_num_t num_cost;
+    pddlNumSetInt(&num_cost, plan_cost);
+    assert(pddlNumExactEq(&plan->cost, &num_cost));
+
     if (check_optimality){
-        int plan_cost = 0;
-        PDDL_IVEC_FOR_EACH(plan, op_id){
-            const pddl_fdr_op_t *op = fdr->op.op[op_id];
-            plan_cost += op->cost;
-        }
         printf("Plan cost: %d\n", plan_cost);
         if (C.optimal_cost >= 0)
             assert(C.optimal_cost == plan_cost);
@@ -56,11 +60,12 @@ static void run(pddl_symbolic_search_config_t *symb_cfg,
             pddlSymbolicSearchProgressLog(s, &C.err);
             PDDL_LOG(&C.err, "Plan found.");
 
-            PDDL_IVEC(plan);
+            pddl_plan_op_ids_t plan;
+            pddlPlanOpIDsInit(&plan);
             ret = pddlSymbolicSearchExtractPlan(s, &plan, &C.err);
             assert(ret == 0);
             checkPlan(&C.fdr, &plan, check_optimality);
-            pddlIVecFree(&plan);
+            pddlPlanOpIDsFree(&plan);
             break;
 
         case PDDL_SYMBOLIC_SEARCH_STATUS_UNSOLVABLE:

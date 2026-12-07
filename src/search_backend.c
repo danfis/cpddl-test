@@ -152,8 +152,9 @@ static void noNext(pddl_search_backend_t *be, pddl_err_t *err)
  * the search algorithms do not use: insert_init twice; succ_is_goal and
  * succ_heur before succ_insert; succ_insert twice; load_state and state_*
  * of other states in the middle of an iteration (which does not affect
- * the iteration); expand twice; extract_plan of a path not starting in the
- * initial state and of an invalid path.
+ * the iteration); expand twice; both variants of plan extraction of a
+ * path not starting in the initial state, of a single state, and of an
+ * invalid path.
  */
 TEST_ONCE(search_backend_fdr_contract)
 {
@@ -294,31 +295,46 @@ TEST_ONCE(search_backend_fdr_contract)
     noNext(be, &err);
 
     // A path that does not start in the initial state
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    pddl_plan_op_names_t names;
+    pddlPlanOpNamesInit(&names);
     pddl_search_space_node_t path[3] = { node(1, 1), node(3, 2), node(5, 4) };
-    ret = BE_EXTRACT_PLAN(be, path, 3, &plan, &err);
+    ret = BE_EXTRACT_PLAN_OP_IDS(be, path, 3, &plan, &err);
     assert(ret == 0);
-    assert(plan.state_size == 3);
-    assert(plan.state[0] == 1 && plan.state[1] == 3 && plan.state[2] == 5);
-    assert(plan.length == 2);
+    assert(pddlIVecSize(&plan.op) == 2);
     assert(pddlIVecGet(&plan.op, 0) == 1 && pddlIVecGet(&plan.op, 1) == 2);
-    assert(plan.cost == 3);
+    assertInt(&plan.cost, 3);
+    ret = BE_EXTRACT_PLAN_OP_NAMES(be, path, 3, &names, &err);
+    assert(ret == 0);
+    assert(names.op_size == 2);
+    assert(strcmp(names.op[0], "x12") == 0);
+    assert(strcmp(names.op[1], "y01") == 0);
+    assertInt(&names.cost, 3);
 
     // A path of a single state
-    ret = BE_EXTRACT_PLAN(be, path + 2, 1, &plan, &err);
+    ret = BE_EXTRACT_PLAN_OP_IDS(be, path + 2, 1, &plan, &err);
     assert(ret == 0);
-    assert(plan.state_size == 1 && plan.state[0] == 5);
-    assert(plan.length == 0 && plan.cost == 0);
+    assert(pddlIVecSize(&plan.op) == 0);
+    assertInt(&plan.cost, 0);
+    ret = BE_EXTRACT_PLAN_OP_NAMES(be, path + 2, 1, &names, &err);
+    assert(ret == 0);
+    assert(names.op_size == 0);
+    assertInt(&names.cost, 0);
 
     // An invalid path: no operator leads from (0, 0) to (2, 0)
     pddl_search_space_node_t bad[2] = { node(0, 0), node(3, 2) };
     assert(!pddlErrIsSet(&err));
-    ret = BE_EXTRACT_PLAN(be, bad, 2, &plan, &err);
+    ret = BE_EXTRACT_PLAN_OP_IDS(be, bad, 2, &plan, &err);
     assert(ret == -1);
     assert(pddlErrIsSet(&err));
     pddlErrClear(&err);
-    pddlPlanFree(&plan);
+    ret = BE_EXTRACT_PLAN_OP_NAMES(be, bad, 2, &names, &err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&err));
+    pddlErrClear(&err);
+    pddlPlanOpIDsFree(&plan);
+    pddlPlanOpNamesFree(&names);
 
     // The statistics can be logged at any time
     BE_LOG_STATS(be, &err);

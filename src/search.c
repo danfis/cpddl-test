@@ -8,6 +8,40 @@ TEST(search, fdr)
 {
 }
 
+/** Returns the cost of PLAN, which must be a plain integer */
+static int planCost(const pddl_plan_op_ids_t *plan)
+{
+    assert(pddlNumIsPlainInt(&plan->cost) && plan->cost.delta == 0);
+    return plan->cost.val.i;
+}
+
+/** Extracts the plan of the latest goal of SEARCH both as operator IDs and
+ *  as operator names, asserts that both are the same plan and that it is
+ *  valid, and returns it in PLAN (initialized here) */
+static void extractPlan(pddl_search_t *search,
+                        const pddl_fdr_t *fdr,
+                        pddl_plan_op_ids_t *plan)
+{
+    pddlPlanOpIDsInit(plan);
+    int ret = pddlSearchExtractPlanOpIDs(search, plan, &C.err);
+    assert(ret == 0);
+
+    pddl_plan_op_names_t names;
+    pddlPlanOpNamesInit(&names);
+    ret = pddlSearchExtractPlanOpNames(search, &names, &C.err);
+    assert(ret == 0);
+    assert(names.op_size == pddlIVecSize(&plan->op));
+    for (int i = 0; i < names.op_size; ++i){
+        int op_id = pddlIVecGet(&plan->op, i);
+        assert(strcmp(names.op[i], fdr->op.op[op_id]->name) == 0);
+    }
+    assert(pddlNumExactEq(&names.cost, &plan->cost));
+
+    int val = validatePlanOpNames(&names);
+    assert(val == 0);
+    pddlPlanOpNamesFree(&names);
+}
+
 static void testOptimalSearch(const pddl_search_config_t *cfg)
 {
     pddl_search_t *search;
@@ -19,18 +53,13 @@ static void testOptimalSearch(const pddl_search_config_t *cfg)
     }
     pddlSearchLogFullStats(search, &C.err);
     if (ret == PDDL_SEARCH_FOUND){
-        pddl_plan_t plan;
-        pddlPlanInit(&plan);
-        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-        assert(eret == 0);
-        printf("Cost: %d\n", plan.cost);
+        pddl_plan_op_ids_t plan;
+        extractPlan(search, &C.fdr, &plan);
+        printf("Cost: %d\n", planCost(&plan));
         fflush(stdout);
-
-        int val = validateGroundPlan(&C.fdr, &plan);
-        assert(val == 0);
         if (C.optimal_cost >= 0)
-            assert(plan.cost == C.optimal_cost);
-        pddlPlanFree(&plan);
+            assert(planCost(&plan) == C.optimal_cost);
+        pddlPlanOpIDsFree(&plan);
 
     }else{
         assert(C.optimal_cost < 0);
@@ -50,18 +79,11 @@ static void testGreedySearch(const pddl_search_config_t *cfg)
     }
     pddlSearchLogFullStats(search, &C.err);
     if (ret == PDDL_SEARCH_FOUND){
-        pddl_plan_t plan;
-        pddlPlanInit(&plan);
-        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-        assert(eret == 0);
-        //printf("Cost: %d\n", plan.cost);
-        //fflush(stdout);
-
-        int val = validateGroundPlan(&C.fdr, &plan);
-        assert(val == 0);
+        pddl_plan_op_ids_t plan;
+        extractPlan(search, &C.fdr, &plan);
         if (C.optimal_cost >= 0)
-            assert(plan.cost >= C.optimal_cost);
-        pddlPlanFree(&plan);
+            assert(planCost(&plan) >= C.optimal_cost);
+        pddlPlanOpIDsFree(&plan);
 
     }else{
         assert(C.optimal_cost < 0);
@@ -168,14 +190,10 @@ static int runSearch(const pddl_search_config_t *cfg, pddl_search_stat_t *stat)
 
     int cost = -1;
     if (ret == PDDL_SEARCH_FOUND){
-        pddl_plan_t plan;
-        pddlPlanInit(&plan);
-        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-        assert(eret == 0);
-        int val = validateGroundPlan(&C.fdr, &plan);
-        assert(val == 0);
-        cost = plan.cost;
-        pddlPlanFree(&plan);
+        pddl_plan_op_ids_t plan;
+        extractPlan(search, &C.fdr, &plan);
+        cost = planCost(&plan);
+        pddlPlanOpIDsFree(&plan);
     }else{
         assert(ret == PDDL_SEARCH_EXHAUSTED);
     }
@@ -462,15 +480,12 @@ TEST(search_astar_saturated_cost, search)
         break;
     case PDDL_SEARCH_FOUND:
         {
-            pddl_plan_t plan;
-            pddlPlanInit(&plan);
-            int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-            assert(eret == 0);
-            assert(plan.length <= 2);
-            assert(plan.cost == plan.length * cost);
-            int val = validateGroundPlan(&fdr, &plan);
-            assert(val == 0);
-            pddlPlanFree(&plan);
+            pddl_plan_op_ids_t plan;
+            extractPlan(search, &fdr, &plan);
+            int len = pddlIVecSize(&plan.op);
+            assert(len <= 2);
+            assert(planCost(&plan) == len * cost);
+            pddlPlanOpIDsFree(&plan);
         }
         break;
     case PDDL_SEARCH_ERR:
@@ -515,15 +530,11 @@ TEST(search_wastar_saturated_weight, search)
         break;
     case PDDL_SEARCH_FOUND:
         {
-            pddl_plan_t plan;
-            pddlPlanInit(&plan);
-            int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-            assert(eret == 0);
-            int val = validateGroundPlan(&C.fdr, &plan);
-            assert(val == 0);
+            pddl_plan_op_ids_t plan;
+            extractPlan(search, &C.fdr, &plan);
             if (C.optimal_cost >= 0)
-                assert(plan.cost >= C.optimal_cost);
-            pddlPlanFree(&plan);
+                assert(planCost(&plan) >= C.optimal_cost);
+            pddlPlanOpIDsFree(&plan);
         }
         break;
     case PDDL_SEARCH_ERR:
@@ -590,14 +601,10 @@ static pddl_search_status_t runSearchPlan(const pddl_search_config_t *cfg,
 
     *cost = -1;
     if (ret == PDDL_SEARCH_FOUND){
-        pddl_plan_t plan;
-        pddlPlanInit(&plan);
-        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-        assert(eret == 0);
-        int val = validateGroundPlan(cfg->fdr, &plan);
-        assert(val == 0);
-        *cost = plan.cost;
-        pddlPlanFree(&plan);
+        pddl_plan_op_ids_t plan;
+        extractPlan(search, cfg->fdr, &plan);
+        *cost = planCost(&plan);
+        pddlPlanOpIDsFree(&plan);
     }
     pddlSearchDel(search);
     return ret;
@@ -872,16 +879,12 @@ static int runAnytime(const pddl_search_config_t *cfg, int *num_plans)
         if (ret != PDDL_SEARCH_FOUND)
             break;
 
-        pddl_plan_t plan;
-        pddlPlanInit(&plan);
-        int eret = pddlSearchExtractPlan(search, &plan, &C.err);
-        assert(eret == 0);
-        int val = validateGroundPlan(&C.fdr, &plan);
-        assert(val == 0);
-        assert(last_cost < 0 || plan.cost < last_cost);
-        last_cost = plan.cost;
+        pddl_plan_op_ids_t plan;
+        extractPlan(search, &C.fdr, &plan);
+        assert(last_cost < 0 || planCost(&plan) < last_cost);
+        last_cost = planCost(&plan);
         ++*num_plans;
-        pddlPlanFree(&plan);
+        pddlPlanOpIDsFree(&plan);
 
         pddl_num_t bound;
         pddlNumSetIntDelta(&bound, last_cost, -1);
@@ -1157,13 +1160,13 @@ static void searchDumpTiny(void)
                        "4 1 3 closed 1 1\n"
                        "5 3 4 closed 2 1\n");
 
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    int eret = pddlSearchExtractPlan(search, &plan, &C.err);
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
     assert(eret == 0);
-    assert(plan.cost == 4);
-    assert(plan.length == 3);
-    pddlPlanFree(&plan);
+    assert(planCost(&plan) == 4);
+    assert(pddlIVecSize(&plan.op) == 3);
+    pddlPlanOpIDsFree(&plan);
     pddlSearchDel(search);
     pddlFDRFree(&fdr);
 }
@@ -1185,13 +1188,12 @@ TEST_ONCE(search_dump_tiny)
  *  (DUMP1) and after the next step (DUMP2), which finishes the interrupted
  *  expansion and expands the next state with EVALS evaluations of the
  *  heuristic in total. The found plan consists of the operators PLAN_OPS
- *  (3) via the states PLAN_STATES (4). */
+ *  (3). */
 static void searchDumpTinyGreedy(pddl_search_alg_t alg,
                                  const char *dump1,
                                  const char *dump2,
                                  size_t evals,
-                                 const int *plan_ops,
-                                 const int *plan_states)
+                                 const int *plan_ops)
 {
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr, pddl_true);
@@ -1209,17 +1211,24 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
     assert(ret == PDDL_SEARCH_FOUND);
     assertDump(search, dump1);
 
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    int eret = pddlSearchExtractPlan(search, &plan, &C.err);
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
     assert(eret == 0);
-    assert(plan.cost == 4);
-    assert(plan.length == 3);
+    assert(planCost(&plan) == 4);
+    assert(pddlIVecSize(&plan.op) == 3);
     for (int i = 0; i < 3; ++i)
         assert(pddlIVecGet(&plan.op, i) == plan_ops[i]);
-    assert(plan.state_size == 4);
-    for (int i = 0; i < 4; ++i)
-        assert(plan.state[i] == (pddl_state_id_t)plan_states[i]);
+
+    pddl_plan_op_names_t names;
+    pddlPlanOpNamesInit(&names);
+    eret = pddlSearchExtractPlanOpNames(search, &names, &C.err);
+    assert(eret == 0);
+    assert(names.op_size == 3);
+    for (int i = 0; i < 3; ++i)
+        assert(strcmp(names.op[i], fdr.op.op[plan_ops[i]]->name) == 0);
+    assert(pddlNumExactEq(&names.cost, &plan.cost));
+    pddlPlanOpNamesFree(&names);
 
     // The next step finishes the interrupted expansion and goes on to
     // expand the next state
@@ -1234,14 +1243,14 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
     assertDump(search, dump2);
 
     // The plan of the found goal is still the same
-    pddl_plan_t plan2;
-    pddlPlanInit(&plan2);
-    eret = pddlSearchExtractPlan(search, &plan2, &C.err);
+    pddl_plan_op_ids_t plan2;
+    pddlPlanOpIDsInit(&plan2);
+    eret = pddlSearchExtractPlanOpIDs(search, &plan2, &C.err);
     assert(eret == 0);
-    assert(plan2.cost == plan.cost);
-    assert(plan2.length == plan.length);
-    pddlPlanFree(&plan);
-    pddlPlanFree(&plan2);
+    assert(pddlNumExactEq(&plan2.cost, &plan.cost));
+    assert(pddlIVecEq(&plan2.op, &plan.op));
+    pddlPlanOpIDsFree(&plan);
+    pddlPlanOpIDsFree(&plan2);
     pddlSearchDel(search);
     pddlHeurDel(heur);
     pddlFDRFree(&fdr);
@@ -1272,11 +1281,10 @@ TEST_ONCE(search_dump_tiny_gbfs)
                         "7 5 5 open 2 2\n";
     // y01, x01, x12 via the states 0, 2, 3, 5
     const int ops[3] = { 2, 0, 1 };
-    const int states[4] = { 0, 2, 3, 5 };
     // The next step evaluates the remaining successor (1, 2), and then it
     // expands the goal (2, 1) with the lowest h-value and evaluates its
     // successor (2, 2)
-    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, dump1, dump2, 2, ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, dump1, dump2, 2, ops);
 }
 
 /*
@@ -1305,9 +1313,8 @@ TEST_ONCE(search_dump_tiny_lazy)
                         "8 3 3 open 2 2\n";
     // x01, x12, y01 via the states 0, 1, 3, 7
     const int ops[3] = { 0, 1, 2 };
-    const int states[4] = { 0, 1, 3, 7 };
     // Finishing the expansion uses the h-value of the expanded state, so
     // only the next expanded state, the goal (2, 1), is evaluated (its
     // successor (2, 2) is already stored with a lower g-value)
-    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 1, ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 1, ops);
 }

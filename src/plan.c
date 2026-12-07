@@ -5,7 +5,8 @@
  */
 
 /*
- * Tests of the plan module (pddl/plan.h) on small hand-built FDR tasks.
+ * Tests of the plan module (pddl/plan.h): plans as sequences of operator
+ * IDs and of operator names, on a small hand-built FDR task.
  *
  * All tests are TEST_ONCE (not per task).
  * Run with:  cd tests && make && ./test -T _ -s plan_
@@ -20,24 +21,21 @@
 /** Terminator of (var, val) lists passed to taskAddOp() */
 #define END -1
 
-/** Hand-built FDR task whose operators the plans refer to */
-struct task {
-    pddl_fdr_t fdr;
-};
-typedef struct task task_t;
+/** Pointer to a temporary integer pddl_num_t of the value V */
+#define NUM(V) (&(pddl_num_t)PDDL_NUM_INT_INIT(V))
 
-/** Initializes the task with VAR_SIZE variables each having VAL_SIZE
- *  values; the initial state assigns 0 to all variables. */
-static void taskInit(task_t *t, int var_size, int val_size)
+/** Initializes FDR with VAR_SIZE variables each having VAL_SIZE values;
+ *  the initial state assigns 0 to all variables. */
+static void taskInit(pddl_fdr_t *fdr, int var_size, int val_size)
 {
-    memset(t, 0, sizeof(*t));
+    memset(fdr, 0, sizeof(*fdr));
     for (int var = 0; var < var_size; ++var){
-        pddl_fdr_var_t *v = pddlFDRVarsAdd(&t->fdr.var, val_size);
+        pddl_fdr_var_t *v = pddlFDRVarsAdd(&fdr->var, val_size);
         assert(v->var_id == var);
     }
-    t->fdr.init = PDDL_ZALLOC_ARR(int, var_size);
-    pddlFDROpsInit(&t->fdr.op);
-    pddlFDRPartStateInit(&t->fdr.goal);
+    fdr->init = PDDL_ZALLOC_ARR(int, var_size);
+    pddlFDROpsInit(&fdr->op);
+    pddlFDRPartStateInit(&fdr->goal);
 }
 
 /** Sets the (var, val) pairs from the END-terminated list VV in PS */
@@ -47,187 +45,278 @@ static void setPartState(pddl_fdr_part_state_t *ps, const int *vv)
         pddlFDRPartStateSet(ps, vv[i], vv[i + 1]);
 }
 
-/** Adds a new operator and returns it; PRE and EFF are END-terminated
- *  lists of (var, val) pairs. */
-static pddl_fdr_op_t *taskAddOp(task_t *t,
-                                const char *name,
-                                int cost,
-                                const int *pre,
-                                const int *eff)
+/** Adds a new operator; PRE and EFF are END-terminated lists of
+ *  (var, val) pairs. */
+static void taskAddOp(pddl_fdr_t *fdr,
+                      const char *name,
+                      int cost,
+                      const int *pre,
+                      const int *eff)
 {
     pddl_fdr_op_t *op = pddlFDROpNewEmpty();
     op->name = PDDL_STRDUP(name);
     op->cost = cost;
     setPartState(&op->pre, pre);
     setPartState(&op->eff, eff);
-    pddlFDROpsAddSteal(&t->fdr.op, op);
-    return op;
+    pddlFDROpsAddSteal(&fdr->op, op);
 }
 
-static void taskFree(task_t *t)
+/** Builds the task with the operators x0-x1 (cost 2), y0-y1 (3), x1-x2 (1)
+ *  and y0-y2 (1), and the plan x0-x1, y0-y1, x1-x2 (cost 6) in PLAN
+ *  (initialized). */
+static void buildPlan(pddl_fdr_t *fdr, pddl_plan_op_ids_t *plan)
 {
-    pddlFDRFree(&t->fdr);
+    taskInit(fdr, 2, 3);
+    taskAddOp(fdr, "x0-x1", 2, (int[]){ 0, 0, END }, (int[]){ 0, 1, END });
+    taskAddOp(fdr, "y0-y1", 3, (int[]){ 1, 0, END }, (int[]){ 1, 1, END });
+    taskAddOp(fdr, "x1-x2", 1, (int[]){ 0, 1, END }, (int[]){ 0, 2, END });
+    taskAddOp(fdr, "y0-y2", 1, (int[]){ 1, 0, END }, (int[]){ 1, 2, END });
+
+    pddlPlanOpIDsAppend(plan, 0, NUM(2));
+    pddlPlanOpIDsAppend(plan, 1, NUM(3));
+    pddlPlanOpIDsAppend(plan, 2, NUM(1));
+}
+
+/** Asserts that NUM is the integer V */
+static void assertCost(const pddl_num_t *num, int v)
+{
+    pddl_num_t exp;
+    pddlNumSetInt(&exp, v);
+    assert(pddlNumExactEq(num, &exp));
 }
 
 /** Asserts that PLAN consists of the operators OPS (of size SIZE) */
-static void assertPlanOps(const pddl_plan_t *plan, const int *ops, int size)
+static void assertOpIDs(const pddl_plan_op_ids_t *plan, const int *ops,
+                        int size)
 {
-    assert(plan->length == size);
     assert(pddlIVecSize(&plan->op) == size);
     for (int i = 0; i < size; ++i)
         assert(pddlIVecGet(&plan->op, i) == ops[i]);
 }
 
-/** Builds the task used by plan_copy, plan_update_aux_ops and plan_print,
- *  and the plan x0-x1, y0-y1, x1-x2 (cost 6) in PLAN (initialized) via the
- *  states 0, 1, 3, 4. Returns the ID of the last (goal) state 4. */
-static pddl_state_id_t buildPathPlan(task_t *t, pddl_plan_t *plan)
+/** Asserts that PLAN consists of the operator names OPS (of size SIZE) */
+static void assertOpNames(const pddl_plan_op_names_t *plan,
+                          const char **ops,
+                          int size)
 {
-    taskInit(t, 2, 3);
-    taskAddOp(t, "x0-x1", 2, (int[]){ 0, 0, END }, (int[]){ 0, 1, END });
-    taskAddOp(t, "y0-y1", 3, (int[]){ 1, 0, END }, (int[]){ 1, 1, END });
-    taskAddOp(t, "x1-x2", 1, (int[]){ 0, 1, END }, (int[]){ 0, 2, END });
-    taskAddOp(t, "y0-y2", 1, (int[]){ 1, 0, END }, (int[]){ 1, 2, END });
-
-    pddlPlanSetEmptyWithInit(plan, 0);
-    pddlPlanAppendTrans(plan, 0, 2, 1);
-    pddlPlanAppendTrans(plan, 1, 3, 3);
-    pddlPlanAppendTrans(plan, 2, 1, 4);
-    return 4;
+    assert(plan->op_size == size);
+    for (int i = 0; i < size; ++i)
+        assert(strcmp(plan->op[i], ops[i]) == 0);
 }
 
-/*
- * pddlPlanCopy() creates a deep copy independent of the source.
- */
-TEST_ONCE(plan_copy)
+/** Asserts that the text written to FOUT is EXP, and closes FOUT */
+static void assertWritten(FILE *fout, const char *exp)
 {
-    task_t t;
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    pddl_state_id_t goal = buildPathPlan(&t, &plan);
-
-    pddl_plan_t copy;
-    pddlPlanCopy(&copy, &plan);
-    assert(copy.state != plan.state);
-    assert(copy.state_size == plan.state_size);
-    for (int i = 0; i < plan.state_size; ++i)
-        assert(copy.state[i] == plan.state[i]);
-    assert(pddlIVecData(&copy.op) != pddlIVecData(&plan.op));
-    assert(copy.cost == plan.cost);
-    assertPlanOps(&copy, (int[]){ 0, 1, 2 }, 3);
-
-    // The copy is independent of the source
-    pddlPlanFree(&plan);
-    assert(copy.state[3] == goal);
-    assertPlanOps(&copy, (int[]){ 0, 1, 2 }, 3);
-
-    pddlPlanFree(&copy);
-    taskFree(&t);
-}
-
-/*
- * pddlPlanUpdateAuxiliaryOps() removes auxiliary operators, recomputes
- * the cost and length, and drops the states.
- */
-TEST_ONCE(plan_update_aux_ops)
-{
-    task_t t;
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    buildPathPlan(&t, &plan);
-    t.fdr.op.op[1]->is_aux_remove_from_plan = pddl_true;
-    assertPlanOps(&plan, (int[]){ 0, 1, 2 }, 3);
-    assert(plan.cost == 6);
-
-    pddlPlanUpdateAuxiliaryOps(&plan, &t.fdr);
-    assert(plan.state == NULL);
-    assert(plan.state_size == 0);
-    assert(plan.state_alloc == 0);
-    assertPlanOps(&plan, (int[]){ 0, 2 }, 2);
-    assert(plan.cost == 3);
-
-    pddlPlanFree(&plan);
-    taskFree(&t);
-}
-
-/*
- * pddlPlanPrint() writes the expected text.
- */
-TEST_ONCE(plan_print)
-{
-    task_t t;
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    buildPathPlan(&t, &plan);
-
-    // Print into a temporary file and compare with the expected output
-    FILE *fout = tmpfile();
-    assert(fout != NULL);
-    pddlPlanPrint(&plan, &t.fdr.op, fout);
     rewind(fout);
     char buf[256];
     size_t size = fread(buf, 1, sizeof(buf) - 1, fout);
     buf[size] = '\0';
     fclose(fout);
-    assert(strcmp(buf, ";; Cost: 6\n"
-                       ";; Length: 3\n"
-                       "(x0-x1) ;; cost: 2\n"
-                       "(y0-y1) ;; cost: 3\n"
-                       "(x1-x2) ;; cost: 1\n") == 0);
-
-    pddlPlanFree(&plan);
-    taskFree(&t);
+    assert(strcmp(buf, exp) == 0);
 }
 
 /*
- * pddlPlanSetEmptyWithInit() and pddlPlanAppendTrans() build a consistent
- * plan step by step (one more state than operators, the length and the sum
- * of the costs), and pddlPlanSetEmptyWithInit() resets a non-empty plan.
+ * pddlPlanOpIDsAppend() appends operators and sums their costs,
+ * pddlPlanOpIDsSetCost() replaces the cost and further operators add to
+ * it, pddlPlanOpIDsClear() makes the plan empty with zero cost, and the
+ * plan can be built again after that.
  */
-TEST_ONCE(plan_build)
+TEST_ONCE(plan_op_ids_build)
 {
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    assertOpIDs(&plan, NULL, 0);
+    assertCost(&plan.cost, 0);
 
-    pddlPlanSetEmptyWithInit(&plan, 7);
-    assert(plan.state_size == 1);
-    assert(plan.state[0] == 7);
-    assert(plan.length == 0);
-    assert(plan.cost == 0);
-    assert(pddlIVecSize(&plan.op) == 0);
+    pddlPlanOpIDsAppend(&plan, 3, NUM(2));
+    pddlPlanOpIDsAppend(&plan, 1, NUM(0));
+    pddlPlanOpIDsAppend(&plan, 3, NUM(4));
+    assertOpIDs(&plan, (int[]){ 3, 1, 3 }, 3);
+    assertCost(&plan.cost, 6);
 
-    pddlPlanAppendTrans(&plan, 3, 2, 5);
-    pddlPlanAppendTrans(&plan, 1, 0, 9);
-    pddlPlanAppendTrans(&plan, 3, 4, 2);
-    assert(plan.state_size == 4);
-    assert(plan.state[0] == 7);
-    assert(plan.state[1] == 5);
-    assert(plan.state[2] == 9);
-    assert(plan.state[3] == 2);
-    assertPlanOps(&plan, (int[]){ 3, 1, 3 }, 3);
-    assert(plan.cost == 6);
+    pddlPlanOpIDsSetCost(&plan, NUM(10));
+    assertCost(&plan.cost, 10);
+    pddlPlanOpIDsAppend(&plan, 2, NUM(1));
+    assertOpIDs(&plan, (int[]){ 3, 1, 3, 2 }, 4);
+    assertCost(&plan.cost, 11);
 
-    // Re-use of the non-empty plan
-    pddlPlanSetEmptyWithInit(&plan, 0);
-    assert(plan.state_size == 1);
-    assert(plan.state[0] == 0);
-    assert(plan.length == 0);
-    assert(plan.cost == 0);
-    assert(pddlIVecSize(&plan.op) == 0);
-    pddlPlanAppendTrans(&plan, 4, 1, 1);
-    assert(plan.state_size == 2);
-    assert(plan.state[1] == 1);
-    assertPlanOps(&plan, (int[]){ 4 }, 1);
-    assert(plan.cost == 1);
-    pddlPlanFree(&plan);
+    pddlPlanOpIDsClear(&plan);
+    assertOpIDs(&plan, NULL, 0);
+    assertCost(&plan.cost, 0);
+
+    pddlPlanOpIDsAppend(&plan, 4, NUM(1));
+    assertOpIDs(&plan, (int[]){ 4 }, 1);
+    assertCost(&plan.cost, 1);
+    pddlPlanOpIDsFree(&plan);
 }
 
 /*
- * pddlPlanAppendTrans() panics on a plan without the initial state.
+ * pddlPlanOpIDsInitCopy() creates a deep copy independent of the source.
  */
-TEST_PANIC_ONCE(plan_append_trans_without_init)
+TEST_ONCE(plan_op_ids_copy)
 {
-    pddl_plan_t plan;
-    pddlPlanInit(&plan);
-    pddlPlanAppendTrans(&plan, 0, 1, 1);
+    pddl_fdr_t fdr;
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    buildPlan(&fdr, &plan);
+
+    pddl_plan_op_ids_t copy;
+    pddlPlanOpIDsInitCopy(&copy, &plan);
+    assert(pddlIVecData(&copy.op) != pddlIVecData(&plan.op));
+    assertOpIDs(&copy, (int[]){ 0, 1, 2 }, 3);
+    assertCost(&copy.cost, 6);
+
+    // The copy is independent of the source
+    pddlPlanOpIDsFree(&plan);
+    assertOpIDs(&copy, (int[]){ 0, 1, 2 }, 3);
+    assertCost(&copy.cost, 6);
+
+    pddlPlanOpIDsFree(&copy);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlPlanOpIDsUpdateAuxiliaryOps() removes auxiliary operators and
+ * recomputes the cost.
+ */
+TEST_ONCE(plan_op_ids_update_aux_ops)
+{
+    pddl_fdr_t fdr;
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    buildPlan(&fdr, &plan);
+    fdr.op.op[1]->is_aux_remove_from_plan = pddl_true;
+
+    pddlPlanOpIDsUpdateAuxiliaryOps(&plan, &fdr);
+    assertOpIDs(&plan, (int[]){ 0, 2 }, 2);
+    assertCost(&plan.cost, 3);
+
+    pddlPlanOpIDsFree(&plan);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlPlanOpIDsPrint() writes the expected text.
+ */
+TEST_ONCE(plan_op_ids_print)
+{
+    pddl_fdr_t fdr;
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    buildPlan(&fdr, &plan);
+
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    pddlPlanOpIDsPrint(&plan, &fdr.op, fout);
+    assertWritten(fout, ";; Cost: 6\n"
+                        ";; Length: 3\n"
+                        "(x0-x1) ;; cost: 2\n"
+                        "(y0-y1) ;; cost: 3\n"
+                        "(x1-x2) ;; cost: 1\n");
+
+    pddlPlanOpIDsFree(&plan);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlPlanOpNamesAppend() appends copies of the names and sums their
+ * costs, pddlPlanOpNamesSetCost() replaces the cost and further operators
+ * add to it, pddlPlanOpNamesInitCopy() creates a deep copy independent of
+ * the source, and pddlPlanOpNamesClear() makes the plan empty with zero
+ * cost.
+ */
+TEST_ONCE(plan_op_names_build)
+{
+    pddl_plan_op_names_t plan;
+    pddlPlanOpNamesInit(&plan);
+    assertOpNames(&plan, NULL, 0);
+    assertCost(&plan.cost, 0);
+
+    char name[16];
+    strcpy(name, "move a b");
+    pddlPlanOpNamesAppend(&plan, name, NUM(2));
+    assert(plan.op[0] != name);
+    strcpy(name, "pick a");
+    pddlPlanOpNamesAppend(&plan, name, NUM(3));
+    assertOpNames(&plan, (const char *[]){ "move a b", "pick a" }, 2);
+    assertCost(&plan.cost, 5);
+
+    pddlPlanOpNamesSetCost(&plan, NUM(4));
+    assertCost(&plan.cost, 4);
+    pddlPlanOpNamesAppend(&plan, "put a", NUM(3));
+    assertOpNames(&plan, (const char *[]){ "move a b", "pick a", "put a" },
+                  3);
+    assertCost(&plan.cost, 7);
+
+    pddl_plan_op_names_t copy;
+    pddlPlanOpNamesInitCopy(&copy, &plan);
+    assert(copy.op[0] != plan.op[0]);
+    assertOpNames(&copy, (const char *[]){ "move a b", "pick a", "put a" },
+                  3);
+    assertCost(&copy.cost, 7);
+
+    pddlPlanOpNamesClear(&plan);
+    assertOpNames(&plan, NULL, 0);
+    assertCost(&plan.cost, 0);
+    pddlPlanOpNamesAppend(&plan, "drop a", NUM(1));
+    assertOpNames(&plan, (const char *[]){ "drop a" }, 1);
+    assertCost(&plan.cost, 1);
+
+    // The copy is independent of the source
+    pddlPlanOpNamesFree(&plan);
+    assertOpNames(&copy, (const char *[]){ "move a b", "pick a", "put a" },
+                  3);
+    assertCost(&copy.cost, 7);
+    pddlPlanOpNamesFree(&copy);
+}
+
+/*
+ * pddlPlanOpNamesSetFromOpIDs() replaces an older plan with the names of
+ * the operators and the cost of the plan of operator IDs, including
+ * auxiliary operators.
+ */
+TEST_ONCE(plan_op_names_from_op_ids)
+{
+    pddl_fdr_t fdr;
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    buildPlan(&fdr, &plan);
+    fdr.op.op[1]->is_aux_remove_from_plan = pddl_true;
+
+    pddl_plan_op_names_t names;
+    pddlPlanOpNamesInit(&names);
+    pddlPlanOpNamesAppend(&names, "old", NUM(9));
+    pddlPlanOpNamesSetFromOpIDs(&names, &plan, &fdr.op);
+    assertOpNames(&names, (const char *[]){ "x0-x1", "y0-y1", "x1-x2" }, 3);
+    assertCost(&names.cost, 6);
+
+    pddlPlanOpNamesFree(&names);
+    pddlPlanOpIDsFree(&plan);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlPlanOpNamesPrint() writes the expected text, also for an empty plan.
+ */
+TEST_ONCE(plan_op_names_print)
+{
+    pddl_plan_op_names_t plan;
+    pddlPlanOpNamesInit(&plan);
+
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    pddlPlanOpNamesPrint(&plan, fout);
+    assertWritten(fout, ";; Cost: 0\n"
+                        ";; Length: 0\n");
+
+    pddlPlanOpNamesAppend(&plan, "move a b", NUM(2));
+    pddlPlanOpNamesAppend(&plan, "pick a", NUM(3));
+    fout = tmpfile();
+    assert(fout != NULL);
+    pddlPlanOpNamesPrint(&plan, fout);
+    assertWritten(fout, ";; Cost: 5\n"
+                        ";; Length: 2\n"
+                        "(move a b)\n"
+                        "(pick a)\n");
+    pddlPlanOpNamesFree(&plan);
 }

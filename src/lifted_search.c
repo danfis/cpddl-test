@@ -218,20 +218,18 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
 
     switch (st){
     case PDDL_LIFTED_SEARCH_FOUND: {
-        const pddl_lifted_plan_t *plan = pddlLiftedSearchPlan(search);
+        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
         char cost[64];
-        if (search_alg == PDDL_LIFTED_SEARCH_ASTAR){
-            printf("Cost: %s\n",
-                   pddlNumFmt(&plan->plan_cost, cost, sizeof(cost)));
-        }
+        if (search_alg == PDDL_LIFTED_SEARCH_ASTAR)
+            printf("Cost: %s\n", pddlNumFmt(&plan->cost, cost, sizeof(cost)));
         fflush(stdout);
-        int val = validateLiftedPlan(plan);
+        int val = validatePlanOpNames(plan);
         assert(val == 0);
         if (compare_to_optimal_cost && C.optimal_cost >= 0){
             // Compared by value, so a float cost can match as well
             pddl_num_t opt;
             pddlNumSetInt(&opt, C.optimal_cost);
-            int cmp = pddlNumCmp(&plan->plan_cost, &opt);
+            int cmp = pddlNumCmp(&plan->cost, &opt);
             if (search_alg == PDDL_LIFTED_SEARCH_ASTAR)
                 assert(cmp == 0);
             assert(cmp >= 0);
@@ -457,11 +455,11 @@ static void runLiftedAnytime(pddl_lifted_heur_t *heur,
         if (st != PDDL_LIFTED_SEARCH_FOUND)
             break;
 
-        const pddl_lifted_plan_t *plan = pddlLiftedSearchPlan(search);
-        int val = validateLiftedPlan(plan);
+        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
+        int val = validatePlanOpNames(plan);
         assert(val == 0);
-        assert(pddlNumLT(&plan->plan_cost, last_cost));
-        pddlNumSet(last_cost, &plan->plan_cost);
+        assert(pddlNumLT(&plan->cost, last_cost));
+        pddlNumSet(last_cost, &plan->cost);
         ++*num_plans;
 
         pddl_num_t bound;
@@ -560,10 +558,10 @@ liftedAStarWithBound(const pddl_num_t *bound, pddl_num_t *cost)
     while (st == PDDL_LIFTED_SEARCH_CONT)
         st = pddlLiftedSearchStep(search, &C.err);
     if (st == PDDL_LIFTED_SEARCH_FOUND){
-        const pddl_lifted_plan_t *plan = pddlLiftedSearchPlan(search);
-        int val = validateLiftedPlan(plan);
+        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
+        int val = validatePlanOpNames(plan);
         assert(val == 0);
-        pddlNumSet(cost, &plan->plan_cost);
+        pddlNumSet(cost, &plan->cost);
     }
     pddlLiftedSearchDel(search);
     pddlLiftedHeurDel(heur);

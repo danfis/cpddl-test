@@ -44,16 +44,15 @@ static int optimalCost(const char *problem_fn)
     return cost;
 }
 
-int validateLiftedPlan(const pddl_lifted_plan_t *plan)
+int validatePlanOpNames(const pddl_plan_op_names_t *plan)
 {
     char fn[128];
     sprintf(fn, "validate-%d-XXXXXX", (int)getpid());
     int fd = mkstemp(fn);
     FILE *fplan = fdopen(fd, "w");
     assert(fplan != NULL);
-    for (int i = 0; i < plan->plan_len; ++i){
-        fprintf(fplan, "(%s)\n", plan->plan[i]);
-    }
+    for (int i = 0; i < plan->op_size; ++i)
+        fprintf(fplan, "(%s)\n", plan->op[i]);
     fflush(fplan);
     fclose(fplan);
 
@@ -66,48 +65,14 @@ int validateLiftedPlan(const pddl_lifted_plan_t *plan)
     return sret;
 }
 
-int validateGroundPlan(const pddl_fdr_t *fdr, const pddl_plan_t *plan)
+int validatePlanOpIDs(const pddl_fdr_t *fdr, const pddl_plan_op_ids_t *plan)
 {
-    char fn[128];
-    sprintf(fn, "validate-%d-XXXXXX", (int)getpid());
-    int fd = mkstemp(fn);
-    FILE *fplan = fdopen(fd, "w");
-    assert(fplan != NULL);
-    PDDL_IVEC_FOR_EACH(&plan->op, op_id){
-        fprintf(fplan, "(%s)\n", fdr->op.op[op_id]->name);
-    }
-    fflush(fplan);
-    fclose(fplan);
-
-    char cmd[1024];
-    sprintf(cmd, "val/validate -v %.256s %.256s %.256s >/dev/null 2>&1",
-            C.files.domain_pddl, C.files.problem_pddl, fn);
-    int sret = system(cmd);
-
-    unlink(fn);
-    return sret;
-}
-
-int validatePlanSeq(const pddl_fdr_t *fdr, const pddl_ivec_t *plan)
-{
-    char fn[128];
-    sprintf(fn, "validate-%d-XXXXXX", (int)getpid());
-    int fd = mkstemp(fn);
-    FILE *fplan = fdopen(fd, "w");
-    assert(fplan != NULL);
-    PDDL_IVEC_FOR_EACH(plan, op_id){
-        fprintf(fplan, "(%s)\n", fdr->op.op[op_id]->name);
-    }
-    fflush(fplan);
-    fclose(fplan);
-
-    char cmd[1024];
-    sprintf(cmd, "val/validate -v %.256s %.256s %.256s >/dev/null 2>&1",
-            C.files.domain_pddl, C.files.problem_pddl, fn);
-    int sret = system(cmd);
-
-    unlink(fn);
-    return sret;
+    pddl_plan_op_names_t names;
+    pddlPlanOpNamesInit(&names);
+    pddlPlanOpNamesSetFromOpIDs(&names, plan, &fdr->op);
+    int ret = validatePlanOpNames(&names);
+    pddlPlanOpNamesFree(&names);
+    return ret;
 }
 
 TEST(r, _)
