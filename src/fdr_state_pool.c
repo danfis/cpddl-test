@@ -5,16 +5,18 @@
  */
 
 /*
- * Tests of the representations of the FDR state pool
- * (pddl/fdr_state_pool.h): the tree compression, the fallbacks to the array
- * representation, and the switch of PDDL_FDR_STATE_POOL_TREE_OR_FFD_ARRAY
- * from the tree to the array of FFD-packed states.
+ * Tests of the FDR state pool (pddl/fdr_state_pool.h): its statistics,
+ * segments, hash table, packer configuration, the tree compression, the
+ * fallbacks to the array representation, and the switch of
+ * PDDL_FDR_STATE_POOL_TREE_OR_FFD_ARRAY from the tree to the array of
+ * FFD-packed states.
  *
  * All tests except fdr_state_pool_walk are TEST_ONCE (not per task).
  * Run with:  cd tests && make && ./test -T _ -s fdr_state_pool_
  */
 
 #include "pddl/fdr_state_pool.h"
+#include "pddl/lp.h"
 #include "pddl/rand.h"
 #include "test.h"
 #include "context.h"
@@ -348,6 +350,291 @@ TEST_ONCE(fdr_state_pool_tree_fallback)
         pddlFDRVarsFree(&vars);
     }
     pddlRandFree(&rnd);
+}
+
+/** Number of values of each of the two variables of pool2Init() */
+#define POOL2_VAL_SIZE 2048
+
+/** Initializes VARS with two variables of POOL2_VAL_SIZE values and POOL
+ *  with the default configuration over them */
+static void pool2Init(pddl_fdr_state_pool_t *pool, pddl_fdr_vars_t *vars)
+{
+    memset(vars, 0, sizeof(*vars));
+    for (int var = 0; var < 2; ++var){
+        pddl_fdr_var_t *v = pddlFDRVarsAdd(vars, POOL2_VAL_SIZE);
+        assert(v->var_id == var);
+    }
+    pddl_fdr_state_pool_config_t cfg = PDDL_FDR_STATE_POOL_CONFIG_INIT;
+    cfg.packer_cfg.vars = vars;
+    pddl_err_t err;
+    pddlErrInit(&err);
+    int ret = pddlFDRStatePoolInit(pool, &cfg, &err);
+    assert(ret == 0);
+}
+
+/** Sets STATE to the I-th state of pool2Init() (all states are distinct) */
+static void pool2State(int *state, int i)
+{
+    state[0] = i % POOL2_VAL_SIZE;
+    state[1] = i / POOL2_VAL_SIZE;
+}
+
+/** Inserts the I-th state of pool2Init() and asserts it is a new state
+ *  with the ID I */
+static void pool2Insert(pddl_fdr_state_pool_t *pool, int i)
+{
+    int state[2];
+    pool2State(state, i);
+    assert(pddlFDRStatePoolSize(pool) == (pddl_state_id_t)i);
+    pddl_state_id_t id = pddlFDRStatePoolInsert(pool, state);
+    assert(id == (pddl_state_id_t)i);
+    assert(pddlFDRStatePoolSize(pool) == (pddl_state_id_t)i + 1);
+}
+
+/** Inserts the states 0, ..., NUM - 1 of pool2Init() */
+static void pool2InsertN(pddl_fdr_state_pool_t *pool, int num)
+{
+    for (int i = 0; i < num; ++i)
+        pool2Insert(pool, i);
+}
+
+/** Asserts that the statistics A and B are equal */
+static void assertStatEq(const pddl_fdr_state_pool_stat_t *a,
+                         const pddl_fdr_state_pool_stat_t *b)
+{
+    assert(a->num_states == b->num_states);
+    assert(a->packed_state_size == b->packed_state_size);
+    assert(a->segments == b->segments);
+    assert(a->states_bytes == b->states_bytes);
+    assert(a->htable_buckets == b->htable_buckets);
+    assert(a->htable_overflow_buckets == b->htable_overflow_buckets);
+    assert(a->htable_max_bucket_size == b->htable_max_bucket_size);
+    assert(a->htable_bytes == b->htable_bytes);
+}
+
+/*
+ * Statistics of the state pool count the stored states and the memory
+ * allocated for them and for the hash table, and re-inserting an already
+ * stored state does not change them.
+ */
+TEST_ONCE(fdr_state_pool_stat)
+{
+    pddl_fdr_vars_t vars;
+    pddl_fdr_state_pool_t sp;
+    pool2Init(&sp, &vars);
+
+    pddl_fdr_state_pool_stat_t stat;
+    pddlFDRStatePoolStat(&sp, &stat);
+    assert(stat.num_states == 0);
+    assert(stat.htable_overflow_buckets == 0);
+    assert(stat.htable_max_bucket_size == 0);
+
+    pool2InsertN(&sp, 1000);
+    pddlFDRStatePoolStat(&sp, &stat);
+    assert(stat.num_states == 1000);
+    assert(stat.packed_state_size
+            == (size_t)pddlFDRStatePackerBufSize(&sp.packer));
+    // 1000 tiny states fit in a single segment
+    assert(stat.segments == 1);
+    assert(stat.states_bytes
+            >= pddlSegVecCapacity(&sp.states.el) * stat.packed_state_size);
+    assert(stat.states_bytes >= stat.num_states * stat.packed_state_size);
+    assert(stat.htable_buckets == 4096);
+    assert(stat.htable_max_bucket_size >= 1);
+    assert(stat.htable_bytes >= stat.htable_buckets);
+
+    int state[2] = { 1, 0 };
+    pddl_state_id_t id = pddlFDRStatePoolInsert(&sp, state);
+    assert(id == 1);
+    assert(pddlFDRStatePoolSize(&sp) == 1000);
+    pddl_fdr_state_pool_stat_t stat2;
+    pddlFDRStatePoolStat(&sp, &stat2);
+    assertStatEq(&stat, &stat2);
+
+    pddlFDRStatePoolFree(&sp);
+    pddlFDRVarsFree(&vars);
+}
+
+/** Sets STATE to the I-th state of fdr_state_pool_segments: the first 8
+ *  variables encode I, the others are derived from I and the variable */
+static void segmState(int *state, int num_vars, int i)
+{
+    for (int var = 0; var < num_vars; ++var){
+        if (var < 8){
+            state[var] = (i >> (4 * var)) & 15;
+        }else{
+            state[var] = (i * 7 + var) % 16;
+        }
+    }
+}
+
+/*
+ * Packed states are stored in segments of 2^K states: states of 4096 bytes
+ * are stored 1024 per segment (4 MB), segments are allocated only as
+ * needed, and the states on the segment boundaries are stored and
+ * retrieved correctly.
+ */
+TEST_ONCE(fdr_state_pool_segments)
+{
+    // 8 variables with 16 values are packed in each 32-bit word
+    const int num_vars = 8192;
+    const int num = 2 * 1024 + 500;
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_vars_t vars;
+    memset(&vars, 0, sizeof(vars));
+    for (int var = 0; var < num_vars; ++var)
+        pddlFDRVarsAdd(&vars, 16);
+
+    pddl_fdr_state_pool_t sp;
+    pddl_fdr_state_pool_config_t pool_cfg = PDDL_FDR_STATE_POOL_CONFIG_INIT;
+    pool_cfg.packer_cfg.vars = &vars;
+    int ret = pddlFDRStatePoolInit(&sp, &pool_cfg, &err);
+    assert(ret == 0);
+    assert(pddlIdxSetElSize(&sp.states) == 4096);
+    assert(pddlSegVecNumSegments(&sp.states.el) == 0);
+
+    int *state = calloc(num_vars, sizeof(int));
+    int *state2 = calloc(num_vars, sizeof(int));
+    pddl_fdr_state_pool_stat_t stat;
+    for (int i = 0; i < num; ++i){
+        segmState(state, num_vars, i);
+        pddl_state_id_t id = pddlFDRStatePoolInsert(&sp, state);
+        assert(id == (pddl_state_id_t)i);
+        pddlFDRStatePoolStat(&sp, &stat);
+        assert(stat.segments == (size_t)(i / 1024 + 1));
+        assert(pddlSegVecCapacity(&sp.states.el) == stat.segments * 1024);
+        assert(stat.states_bytes >= stat.segments * (4096ul << 10));
+    }
+
+    for (int i = 0; i < num; ++i){
+        segmState(state, num_vars, i);
+        pddl_state_id_t id = pddlFDRStatePoolInsert(&sp, state);
+        assert(id == (pddl_state_id_t)i);
+        pddlFDRStatePoolGet(&sp, id, state2);
+        assert(memcmp(state, state2, sizeof(int) * num_vars) == 0);
+    }
+
+    pddl_fdr_state_pool_stat_t stat2;
+    pddlFDRStatePoolStat(&sp, &stat2);
+    assert(stat2.num_states == (size_t)num);
+    assert(stat2.segments == 3);
+    assertStatEq(&stat, &stat2);
+
+    free(state);
+    free(state2);
+    pddlFDRStatePoolFree(&sp);
+    pddlFDRVarsFree(&vars);
+}
+
+/*
+ * The hash table of the state pool starts with 4096 buckets and doubles its
+ * size whenever the load would reach 2; some buckets overflow into slabs,
+ * the resizing neither loses nor duplicates any state, and the stored
+ * states are unchanged.
+ */
+TEST_ONCE(fdr_state_pool_resize)
+{
+    pddl_fdr_vars_t vars;
+    pddl_fdr_state_pool_t sp;
+    pool2Init(&sp, &vars);
+    const int num = 40000;
+
+    pddl_fdr_state_pool_stat_t stat;
+    pool2InsertN(&sp, 8191);
+    pddlFDRStatePoolStat(&sp, &stat);
+    assert(stat.htable_buckets == 4096);
+    pool2Insert(&sp, 8191);
+    pddlFDRStatePoolStat(&sp, &stat);
+    assert(stat.htable_buckets == 8192);
+
+    for (int i = 8192; i < num; ++i)
+        pool2Insert(&sp, i);
+    pddlFDRStatePoolStat(&sp, &stat);
+    assert(stat.num_states == (size_t)num);
+    assert(stat.htable_buckets == 32768);
+    // Buckets with more than two states are stored in slabs
+    assert(stat.htable_overflow_buckets > 0);
+    assert(stat.htable_max_bucket_size >= 3);
+    assert(stat.htable_bytes >= stat.htable_buckets);
+
+    for (int i = 0; i < num; ++i){
+        int state[2], state2[2];
+        pool2State(state, i);
+        pddl_state_id_t id = pddlFDRStatePoolInsert(&sp, state);
+        assert(id == (pddl_state_id_t)i);
+        pddlFDRStatePoolGet(&sp, id, state2);
+        assert(state2[0] == state[0] && state2[1] == state[1]);
+    }
+    assert(pddlFDRStatePoolSize(&sp) == (pddl_state_id_t)num);
+
+    pddl_fdr_state_pool_stat_t stat2;
+    pddlFDRStatePoolStat(&sp, &stat2);
+    assertStatEq(&stat, &stat2);
+
+    pddlFDRStatePoolFree(&sp);
+    pddlFDRVarsFree(&vars);
+}
+
+/*
+ * The state pool uses the packer configured by the given config: with the
+ * ILP layout, it packs states into fewer words than with FFD on variables
+ * of widths {15,13,12,10,7,5}. Skipped without an LP solver.
+ */
+TEST_ONCE(fdr_state_pool_packer_cfg)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    static const int width[6] = { 15, 13, 12, 10, 7, 5 };
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_vars_t vars;
+    memset(&vars, 0, sizeof(vars));
+    for (int i = 0; i < 6; ++i)
+        pddlFDRVarsAdd(&vars, 1 << width[i]);
+
+    pddl_fdr_state_packer_layout_t layouts[2] = {
+        PDDL_FDR_STATE_PACKER_LAYOUT_FFD,
+        PDDL_FDR_STATE_PACKER_LAYOUT_ILP,
+    };
+    const int exp_bufsize[2] = { 12, 8 };
+    for (int li = 0; li < 2; ++li){
+        pddl_fdr_state_pool_config_t pool_cfg
+                = PDDL_FDR_STATE_POOL_CONFIG_INIT;
+        pool_cfg.packer_cfg.vars = &vars;
+        pool_cfg.packer_cfg.layout = layouts[li];
+        pddl_fdr_state_pool_t sp;
+        int ret = pddlFDRStatePoolInit(&sp, &pool_cfg, &err);
+        assert(ret == 0);
+        assert(pddlFDRStatePackerBufSize(&sp.packer) == exp_bufsize[li]);
+
+        int state[6], state2[6];
+        for (int i = 0; i < 6; ++i)
+            state[i] = (1 << width[i]) - 1 - i;
+        pddl_state_id_t id = pddlFDRStatePoolInsert(&sp, state);
+        assert(id == 0);
+        pddlFDRStatePoolGet(&sp, id, state2);
+        assert(memcmp(state2, state, sizeof(state)) == 0);
+        pddlFDRStatePoolFree(&sp);
+    }
+
+    pddlFDRVarsFree(&vars);
+}
+
+/*
+ * Initializing a state pool with an invalid packer config (no .vars) fails
+ * with an error.
+ */
+TEST_ONCE(fdr_state_pool_err_no_vars)
+{
+    pddl_fdr_state_pool_config_t pool_cfg = PDDL_FDR_STATE_POOL_CONFIG_INIT;
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_state_pool_t pool;
+    int ret = pddlFDRStatePoolInit(&pool, &pool_cfg, &err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&err));
 }
 
 /*

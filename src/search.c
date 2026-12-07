@@ -1183,8 +1183,9 @@ TEST_ONCE(search_dump_tiny)
  *  operator y12 until the goal (2, 1) is generated before another (new)
  *  successor of the same state; the state space is dumped right after it
  *  (DUMP1) and after the next step (DUMP2), which finishes the interrupted
- *  expansion with EVALS evaluations of the heuristic. The found plan
- *  consists of the operators PLAN_OPS (3) via the states PLAN_STATES (4). */
+ *  expansion and expands the next state with EVALS evaluations of the
+ *  heuristic in total. The found plan consists of the operators PLAN_OPS
+ *  (3) via the states PLAN_STATES (4). */
 static void searchDumpTinyGreedy(pddl_search_alg_t alg,
                                  const char *dump1,
                                  const char *dump2,
@@ -1220,14 +1221,15 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
     for (int i = 0; i < 4; ++i)
         assert(plan.state[i] == (pddl_state_id_t)plan_states[i]);
 
-    // The next step only finishes the interrupted expansion
+    // The next step finishes the interrupted expansion and goes on to
+    // expand the next state
     pddl_search_stat_t stat1, stat2;
     pddlSearchStat(search, &stat1);
     ret = pddlSearchStep(search, &C.err);
     assert(ret == PDDL_SEARCH_CONT);
     pddlSearchStat(search, &stat2);
     assert(stat2.steps == stat1.steps + 1);
-    assert(stat2.expanded == stat1.expanded);
+    assert(stat2.expanded == stat1.expanded + 1);
     assert(stat2.evaluated == stat1.evaluated + evals);
     assertDump(search, dump2);
 
@@ -1248,7 +1250,7 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
 /*
  * pddlSearchWriteStateSpace() writes the expected state space of GBFS
  * right after a goal is found in the middle of an expansion and after the
- * next step, which finishes the expansion.
+ * next step, which finishes the expansion and expands the next state.
  */
 TEST_ONCE(search_dump_tiny_gbfs)
 {
@@ -1259,19 +1261,22 @@ TEST_ONCE(search_dump_tiny_gbfs)
                         "3 2 3 closed 1 1\n"
                         "4 2 3 open 0 2\n"
                         "5 3 4 open 2 1\n";
-    const char *dump2 = ";; states: 7\n"
+    const char *dump2 = ";; states: 8\n"
                         "0 -1 0 closed 0 0\n"
                         "1 0 1 open 1 0\n"
                         "2 0 2 closed 0 1\n"
                         "3 2 3 closed 1 1\n"
                         "4 2 3 open 0 2\n"
-                        "5 3 4 open 2 1\n"
-                        "6 3 4 open 1 2\n";
+                        "5 3 4 closed 2 1\n"
+                        "6 3 4 open 1 2\n"
+                        "7 5 5 open 2 2\n";
     // y01, x01, x12 via the states 0, 2, 3, 5
     const int ops[3] = { 2, 0, 1 };
     const int states[4] = { 0, 2, 3, 5 };
-    // The finishing step evaluates the remaining successor
-    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, dump1, dump2, 1, ops, states);
+    // The next step evaluates the remaining successor (1, 2), and then it
+    // expands the goal (2, 1) with the lowest h-value and evaluates its
+    // successor (2, 2)
+    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, dump1, dump2, 2, ops, states);
 }
 
 /*
@@ -1296,12 +1301,13 @@ TEST_ONCE(search_dump_tiny_lazy)
                         "4 1 3 open 1 1\n"
                         "5 2 3 closed 0 2\n"
                         "6 5 4 open 1 2\n"
-                        "7 3 4 open 2 1\n"
+                        "7 3 4 closed 2 1\n"
                         "8 3 3 open 2 2\n";
     // x01, x12, y01 via the states 0, 1, 3, 7
     const int ops[3] = { 0, 1, 2 };
     const int states[4] = { 0, 1, 3, 7 };
-    // The finishing step uses the h-value of the expanded state, so it
-    // evaluates nothing
-    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 0, ops, states);
+    // Finishing the expansion uses the h-value of the expanded state, so
+    // only the next expanded state, the goal (2, 1), is evaluated (its
+    // successor (2, 2) is already stored with a lower g-value)
+    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 1, ops, states);
 }

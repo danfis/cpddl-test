@@ -72,7 +72,6 @@ TESTS += lifted_search
 TESTS += strips_maker
 TESTS += strips_state_space
 TESTS += fdr_state_packer
-TESTS += fdr_state_space
 TESTS += fdr_state_pool
 TESTS += search_space
 TESTS += search
