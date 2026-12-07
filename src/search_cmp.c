@@ -541,17 +541,26 @@ static pddl_heur_t *heurAdd(void)
     return pddlHeurHAdd(&C.fdr, &C.err);
 }
 
-/* GBFS with HEUR, with or without re-opening and the generation of
- * successors in the order of the successor generator */
-static void cmpGBFS(cmp_heur_new_fn heur, pddl_bool_t reopen,
-                    pddl_bool_t tree_order, pddl_bool_t anytime)
+/* The greedy search ALG with HEUR, with or without re-opening, the
+ * generation of successors in the order of the successor generator, and
+ * the anytime mode */
+static void cmpGreedy(pddl_search_alg_t alg, cmp_heur_new_fn heur,
+                      pddl_bool_t reopen, pddl_bool_t tree_order,
+                      pddl_bool_t anytime)
 {
     cmp_t c;
-    cmpInit(&c, PDDL_SEARCH_GBFS, heur);
+    cmpInit(&c, alg, heur);
     c.cfg.greedy_reopen_closed_states = reopen;
     c.cfg.succ_gen_tree_order = tree_order;
     c.anytime = anytime;
     cmpRun(&c);
+}
+
+/* GBFS, see cmpGreedy() */
+static void cmpGBFS(cmp_heur_new_fn heur, pddl_bool_t reopen,
+                    pddl_bool_t tree_order, pddl_bool_t anytime)
+{
+    cmpGreedy(PDDL_SEARCH_GBFS, heur, reopen, tree_order, anytime);
 }
 
 /* GBFS with FF */
@@ -656,6 +665,132 @@ TEST(search_cmp_gbfs_tb, search)
     cmpRun(&c);
 
     cmpInit(&c, PDDL_SEARCH_GBFS, NULL);
+    c.tb_heur[0] = heurDeadEnd;
+    c.tb_heur_size = 1;
+    cmpRun(&c);
+}
+
+/* Lazy GBFS, see cmpGreedy() */
+static void cmpLazy(cmp_heur_new_fn heur, pddl_bool_t reopen,
+                    pddl_bool_t tree_order, pddl_bool_t anytime)
+{
+    cmpGreedy(PDDL_SEARCH_LAZY, heur, reopen, tree_order, anytime);
+}
+
+/* Lazy GBFS with FF */
+TEST(search_cmp_lazy_ff, search)
+{
+    cmpLazy(heurFF, pddl_false, pddl_false, pddl_false);
+}
+
+/* Lazy GBFS with h^add */
+TEST(search_cmp_lazy_add, search)
+{
+    cmpLazy(heurAdd, pddl_false, pddl_false, pddl_false);
+}
+
+/* Lazy GBFS with FF generating successors in the order of the successor
+ * generator */
+TEST(search_cmp_lazy_ff_succ_gen_tree_order, search)
+{
+    cmpLazy(heurFF, pddl_false, pddl_true, pddl_false);
+}
+
+/* Lazy GBFS with FF and re-opening of closed states (including states
+ * closed as dead ends on expansion) */
+TEST(search_cmp_lazy_ff_reopen, search)
+{
+    cmpLazy(heurFF, pddl_true, pddl_false, pddl_false);
+}
+
+/* Lazy GBFS with h^max, with and without re-opening: dead ends detected on
+ * expansion on the tasks with dead ends */
+TEST(search_cmp_lazy_hmax, search)
+{
+    cmpLazy(heurHMax, pddl_false, pddl_false, pddl_false);
+    cmpLazy(heurHMax, pddl_true, pddl_false, pddl_false);
+}
+
+/* Blind lazy GBFS (no heuristic object), with and without re-opening */
+TEST(search_cmp_lazy_blind, search)
+{
+    cmpLazy(NULL, pddl_false, pddl_false, pddl_false);
+    cmpLazy(NULL, pddl_true, pddl_false, pddl_false);
+}
+
+/* Lazy GBFS with FF on the task with all operator costs set to
+ * INT_MAX / 2, i.e., with saturated g-values */
+TEST(search_cmp_lazy_saturated_cost, search)
+{
+    pddl_fdr_t fdr;
+    pddlFDRInitCopy(&fdr, &C.fdr);
+    for (int i = 0; i < fdr.op.op_size; ++i)
+        fdr.op.op[i]->cost = INT_MAX / 2;
+    cmp_t c;
+    cmpInit(&c, PDDL_SEARCH_LAZY, heurFF);
+    c.cfg.fdr = &fdr;
+    cmpRun(&c);
+    pddlFDRFree(&fdr);
+}
+
+/* Lazy GBFS with FF and the optimal cost as the upper bound on the plan
+ * cost, with and without re-opening */
+TEST(search_cmp_lazy_upper_bound, search)
+{
+    if (C.optimal_cost < 0)
+        return;
+    for (int reopen = 0; reopen < 2; ++reopen){
+        cmp_t c;
+        cmpInit(&c, PDDL_SEARCH_LAZY, heurFF);
+        c.cfg.greedy_reopen_closed_states = reopen;
+        pddlNumSetInt(&c.cfg.plan_cost_upper_bound, C.optimal_cost);
+        cmpRun(&c);
+    }
+}
+
+/* Anytime lazy GBFS with FF: the expansions interrupted by found goals are
+ * finished in the same way (with the h-values of the expanded state) */
+TEST(search_cmp_anytime_lazy_ff, search)
+{
+    cmpLazy(heurFF, pddl_false, pddl_false, pddl_true);
+}
+
+/* Anytime lazy GBFS with FF and re-opening */
+TEST(search_cmp_anytime_lazy_ff_reopen, search)
+{
+    cmpLazy(heurFF, pddl_true, pddl_false, pddl_true);
+}
+
+/* Anytime blind lazy GBFS with re-opening, and anytime lazy GBFS with h^max
+ * and re-opening (dead ends) */
+TEST(search_cmp_anytime_lazy_reopen, search)
+{
+    cmpLazy(NULL, pddl_true, pddl_false, pddl_true);
+    cmpLazy(heurHMax, pddl_true, pddl_false, pddl_true);
+}
+
+/* Lazy GBFS with FF and the tie-breaking heuristic goal-count, with and
+ * without re-opening, and with dead-end tie-breakers */
+TEST(search_cmp_lazy_tb, search)
+{
+    for (int reopen = 0; reopen < 2; ++reopen){
+        cmp_t c;
+        cmpInit(&c, PDDL_SEARCH_LAZY, heurFF);
+        c.cfg.greedy_reopen_closed_states = reopen;
+        c.tb_heur[0] = heurGoalCount;
+        c.tb_heur_size = 1;
+        cmpRun(&c);
+    }
+
+    cmp_t c;
+    cmpInit(&c, PDDL_SEARCH_LAZY, heurFF);
+    c.cfg.greedy_reopen_closed_states = pddl_true;
+    c.tb_heur[0] = heurGoalCount;
+    c.tb_heur[1] = heurHMax;
+    c.tb_heur_size = 2;
+    cmpRun(&c);
+
+    cmpInit(&c, PDDL_SEARCH_LAZY, NULL);
     c.tb_heur[0] = heurDeadEnd;
     c.tb_heur_size = 1;
     cmpRun(&c);

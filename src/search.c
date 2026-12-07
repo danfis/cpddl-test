@@ -1056,10 +1056,11 @@ static void tinyAddOp(pddl_fdr_t *fdr,
  * Builds the tiny task of the dump tests: the variables x in {0, 1, 2} and
  * y in {0, 1}, the initial state (0, 0), the goal (2, 1), and the
  * operators x01 (cost 1), x12 (cost 1, requires x = 1), and y01 (cost 2).
- * The optimal plan costs 4. If WITH_Y12 is true, y has the third value 2
- * and the operator y12 (cost 1, requires y = 1) is added as the last one,
- * so that the goal can be generated before a new successor of the same
- * state.
+ * The optimal plan costs 4. If WITH_Y12 is true, y has the third value 2,
+ * and the operators y12 (cost 1, requires y = 1) and x2y02 (cost 1,
+ * requires x = 2 and y = 0, sets y = 2) are added as the last ones, so
+ * that the goal can be generated before a new successor of the same state
+ * (from (1, 1) and from (2, 0)).
  */
 static void tinyTaskInit(pddl_fdr_t *fdr, pddl_bool_t with_y12)
 {
@@ -1076,6 +1077,8 @@ static void tinyTaskInit(pddl_fdr_t *fdr, pddl_bool_t with_y12)
               (int[]){ 1, 1, TINY_END });
     if (with_y12){
         tinyAddOp(fdr, "y12", 1, (int[]){ 1, 1, TINY_END },
+                  (int[]){ 1, 2, TINY_END });
+        tinyAddOp(fdr, "x2y02", 1, (int[]){ 0, 2, 1, 0, TINY_END },
                   (int[]){ 1, 2, TINY_END });
     }
     pddlFDRPartStateInit(&fdr->goal);
@@ -1179,19 +1182,27 @@ TEST_ONCE(search_dump_tiny)
     searchDumpTiny(pddl_true);
 }
 
-/** Runs GBFS with goal-count on the tiny task with the operator y12 (on the
- *  search backend if USE_BACKEND is true): the goal (2, 1) is generated
- *  from (1, 1) before its successor (1, 2); the state space is dumped right
- *  after it and after the next step, which finishes the interrupted
- *  expansion */
-static void searchDumpTinyGBFS(pddl_bool_t use_backend)
+/** Runs the greedy search ALG with goal-count on the tiny task with the
+ *  operator y12 (on the search backend if USE_BACKEND is true) until the
+ *  goal (2, 1) is generated before another (new) successor of the same
+ *  state; the state space is dumped right after it (DUMP1) and after the
+ *  next step (DUMP2), which finishes the interrupted expansion with EVALS
+ *  evaluations of the heuristic. The found plan consists of the operators
+ *  PLAN_OPS (3) via the states PLAN_STATES (4). */
+static void searchDumpTinyGreedy(pddl_search_alg_t alg,
+                                 pddl_bool_t use_backend,
+                                 const char *dump1,
+                                 const char *dump2,
+                                 size_t evals,
+                                 const int *plan_ops,
+                                 const int *plan_states)
 {
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr, pddl_true);
     pddl_heur_t *heur = pddlHeurGoalCount(&fdr, NULL, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr = &fdr;
-    cfg.alg = PDDL_SEARCH_GBFS;
+    cfg.alg = alg;
     cfg.heur = heur;
     cfg.use_backend = use_backend;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
@@ -1201,27 +1212,19 @@ static void searchDumpTinyGBFS(pddl_bool_t use_backend)
     while (ret == PDDL_SEARCH_CONT)
         ret = pddlSearchStep(search, &C.err);
     assert(ret == PDDL_SEARCH_FOUND);
-    assertDump(search, ";; states: 6\n"
-                       "0 -1 0 closed 0 0\n"
-                       "1 0 1 open 1 0\n"
-                       "2 0 2 closed 0 1\n"
-                       "3 2 3 closed 1 1\n"
-                       "4 2 3 open 0 2\n"
-                       "5 3 4 open 2 1\n");
+    assertDump(search, dump1);
 
     pddl_plan_t plan;
     pddlPlanInit(&plan);
     int eret = pddlSearchExtractPlan(search, &plan, &C.err);
     assert(eret == 0);
-    // y01, x01, x12 via the states 0, 2, 3, 5
     assert(plan.cost == 4);
     assert(plan.length == 3);
-    assert(pddlIVecGet(&plan.op, 0) == 2);
-    assert(pddlIVecGet(&plan.op, 1) == 0);
-    assert(pddlIVecGet(&plan.op, 2) == 1);
+    for (int i = 0; i < 3; ++i)
+        assert(pddlIVecGet(&plan.op, i) == plan_ops[i]);
     assert(plan.state_size == 4);
-    assert(plan.state[0] == 0 && plan.state[1] == 2);
-    assert(plan.state[2] == 3 && plan.state[3] == 5);
+    for (int i = 0; i < 4; ++i)
+        assert(plan.state[i] == (pddl_state_id_t)plan_states[i]);
 
     // The next step only finishes the interrupted expansion
     pddl_search_stat_t stat1, stat2;
@@ -1231,14 +1234,8 @@ static void searchDumpTinyGBFS(pddl_bool_t use_backend)
     pddlSearchStat(search, &stat2);
     assert(stat2.steps == stat1.steps + 1);
     assert(stat2.expanded == stat1.expanded);
-    assertDump(search, ";; states: 7\n"
-                       "0 -1 0 closed 0 0\n"
-                       "1 0 1 open 1 0\n"
-                       "2 0 2 closed 0 1\n"
-                       "3 2 3 closed 1 1\n"
-                       "4 2 3 open 0 2\n"
-                       "5 3 4 open 2 1\n"
-                       "6 3 4 open 1 2\n");
+    assert(stat2.evaluated == stat1.evaluated + evals);
+    assertDump(search, dump2);
 
     // The plan of the found goal is still the same
     pddl_plan_t plan2;
@@ -1256,12 +1253,68 @@ static void searchDumpTinyGBFS(pddl_bool_t use_backend)
 
 /*
  * pddlSearchWriteStateSpace() writes the expected state space of GBFS
- * right after a goal is found in the middle of an expansion and after
- * the next step, which finishes the expansion; the same for the existing
+ * right after a goal is found in the middle of an expansion and after the
+ * next step, which finishes the expansion; the same for the existing
  * implementation and for the one on the search backend.
  */
 TEST_ONCE(search_dump_tiny_gbfs)
 {
-    searchDumpTinyGBFS(pddl_false);
-    searchDumpTinyGBFS(pddl_true);
+    const char *dump1 = ";; states: 6\n"
+                        "0 -1 0 closed 0 0\n"
+                        "1 0 1 open 1 0\n"
+                        "2 0 2 closed 0 1\n"
+                        "3 2 3 closed 1 1\n"
+                        "4 2 3 open 0 2\n"
+                        "5 3 4 open 2 1\n";
+    const char *dump2 = ";; states: 7\n"
+                        "0 -1 0 closed 0 0\n"
+                        "1 0 1 open 1 0\n"
+                        "2 0 2 closed 0 1\n"
+                        "3 2 3 closed 1 1\n"
+                        "4 2 3 open 0 2\n"
+                        "5 3 4 open 2 1\n"
+                        "6 3 4 open 1 2\n";
+    // y01, x01, x12 via the states 0, 2, 3, 5
+    const int ops[3] = { 2, 0, 1 };
+    const int states[4] = { 0, 2, 3, 5 };
+    // The finishing step evaluates the remaining successor
+    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, pddl_false, dump1, dump2, 1,
+                         ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, pddl_true, dump1, dump2, 1,
+                         ops, states);
+}
+
+/*
+ * The same as search_dump_tiny_gbfs for lazy GBFS.
+ */
+TEST_ONCE(search_dump_tiny_lazy)
+{
+    const char *dump1 = ";; states: 8\n"
+                        "0 -1 0 closed 0 0\n"
+                        "1 0 1 closed 1 0\n"
+                        "2 0 2 closed 0 1\n"
+                        "3 1 2 closed 2 0\n"
+                        "4 1 3 open 1 1\n"
+                        "5 2 3 closed 0 2\n"
+                        "6 5 4 open 1 2\n"
+                        "7 3 4 open 2 1\n";
+    const char *dump2 = ";; states: 9\n"
+                        "0 -1 0 closed 0 0\n"
+                        "1 0 1 closed 1 0\n"
+                        "2 0 2 closed 0 1\n"
+                        "3 1 2 closed 2 0\n"
+                        "4 1 3 open 1 1\n"
+                        "5 2 3 closed 0 2\n"
+                        "6 5 4 open 1 2\n"
+                        "7 3 4 open 2 1\n"
+                        "8 3 3 open 2 2\n";
+    // x01, x12, y01 via the states 0, 1, 3, 7
+    const int ops[3] = { 0, 1, 2 };
+    const int states[4] = { 0, 1, 3, 7 };
+    // The finishing step uses the h-value of the expanded state, so it
+    // evaluates nothing
+    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, pddl_false, dump1, dump2, 0,
+                         ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, pddl_true, dump1, dump2, 0,
+                         ops, states);
 }
