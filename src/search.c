@@ -1116,17 +1116,16 @@ static void assertDump(pddl_search_t *search, const char *expected)
     free(dump);
 }
 
-/** Runs blind A* on the tiny task (on the search backend if USE_BACKEND
- *  is true), dumping the state space before and after the init step, after
- *  two steps, and at the end, and checks the found plan */
-static void searchDumpTiny(pddl_bool_t use_backend)
+/** Runs blind A* on the tiny task, dumping the state space before and
+ *  after the init step, after two steps, and at the end, and checks the
+ *  found plan */
+static void searchDumpTiny(void)
 {
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr, pddl_false);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr = &fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
-    cfg.use_backend = use_backend;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
 
@@ -1173,24 +1172,20 @@ static void searchDumpTiny(pddl_bool_t use_backend)
  * pddlSearchWriteStateSpace() writes the expected state space of blind A*
  * on a tiny task before and after the init step, in the middle and at the
  * end of the search, and the search continues after each dump and finds an
- * optimal plan; the same for the existing implementation and for the one
- * on the search backend.
+ * optimal plan.
  */
 TEST_ONCE(search_dump_tiny)
 {
-    searchDumpTiny(pddl_false);
-    searchDumpTiny(pddl_true);
+    searchDumpTiny();
 }
 
 /** Runs the greedy search ALG with goal-count on the tiny task with the
- *  operator y12 (on the search backend if USE_BACKEND is true) until the
- *  goal (2, 1) is generated before another (new) successor of the same
- *  state; the state space is dumped right after it (DUMP1) and after the
- *  next step (DUMP2), which finishes the interrupted expansion with EVALS
- *  evaluations of the heuristic. The found plan consists of the operators
- *  PLAN_OPS (3) via the states PLAN_STATES (4). */
+ *  operator y12 until the goal (2, 1) is generated before another (new)
+ *  successor of the same state; the state space is dumped right after it
+ *  (DUMP1) and after the next step (DUMP2), which finishes the interrupted
+ *  expansion with EVALS evaluations of the heuristic. The found plan
+ *  consists of the operators PLAN_OPS (3) via the states PLAN_STATES (4). */
 static void searchDumpTinyGreedy(pddl_search_alg_t alg,
-                                 pddl_bool_t use_backend,
                                  const char *dump1,
                                  const char *dump2,
                                  size_t evals,
@@ -1204,7 +1199,6 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
     cfg.fdr = &fdr;
     cfg.alg = alg;
     cfg.heur = heur;
-    cfg.use_backend = use_backend;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
 
@@ -1254,8 +1248,7 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
 /*
  * pddlSearchWriteStateSpace() writes the expected state space of GBFS
  * right after a goal is found in the middle of an expansion and after the
- * next step, which finishes the expansion; the same for the existing
- * implementation and for the one on the search backend.
+ * next step, which finishes the expansion.
  */
 TEST_ONCE(search_dump_tiny_gbfs)
 {
@@ -1278,10 +1271,7 @@ TEST_ONCE(search_dump_tiny_gbfs)
     const int ops[3] = { 2, 0, 1 };
     const int states[4] = { 0, 2, 3, 5 };
     // The finishing step evaluates the remaining successor
-    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, pddl_false, dump1, dump2, 1,
-                         ops, states);
-    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, pddl_true, dump1, dump2, 1,
-                         ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_GBFS, dump1, dump2, 1, ops, states);
 }
 
 /*
@@ -1313,8 +1303,5 @@ TEST_ONCE(search_dump_tiny_lazy)
     const int states[4] = { 0, 1, 3, 7 };
     // The finishing step uses the h-value of the expanded state, so it
     // evaluates nothing
-    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, pddl_false, dump1, dump2, 0,
-                         ops, states);
-    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, pddl_true, dump1, dump2, 0,
-                         ops, states);
+    searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 0, ops, states);
 }

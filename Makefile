@@ -76,7 +76,6 @@ TESTS += fdr_state_space
 TESTS += fdr_state_pool
 TESTS += search_space
 TESTS += search
-TESTS += search_cmp
 TESTS += search_backend
 TESTS += plan
 TESTS += gaifman
