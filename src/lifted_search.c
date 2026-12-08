@@ -606,6 +606,68 @@ TEST(lifted_search_astar_hmax_bound_dl, lifted_search_heur)
     assert(st == PDDL_SEARCH_EXHAUSTED);
 }
 
+/*
+ * Lifted A* with h^max and the tie-breaking heuristics h^FF (based on
+ * h^add) and h^add finds a valid plan, which is optimal if the optimal cost
+ * is known, or proves the task unsolvable.
+ */
+TEST(lifted_search_astar_hmax_tb_dl, lifted_search_heur)
+{
+    pddl_lifted_heur_t *heur = pddlLiftedHeurHMax(&C.pddl, &C.err);
+    assertLiftedHeur(heur);
+    pddl_lifted_heur_t *tb_ff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+    assertLiftedHeur(tb_ff);
+    pddl_lifted_heur_t *tb_add = pddlLiftedHeurHAdd(&C.pddl, &C.err);
+    assertLiftedHeur(tb_add);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    cfg.pddl.heur = heur;
+    cfg.pddl.tb_heurs[0] = tb_ff;
+    cfg.pddl.tb_heurs[1] = tb_add;
+    cfg.pddl.tb_heurs_size = 2;
+    cfg.pddl.succ_gen = PDDL_LIFTED_APP_ACTION_DL;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    if (search == NULL)
+        pddlErrPrint(&C.err, 1, stderr);
+    assert(search != NULL && "pddlSearchNew failed");
+
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    while (st == PDDL_SEARCH_CONT)
+        st = pddlSearchStep(search, &C.err);
+    switch (st){
+    case PDDL_SEARCH_FOUND: {
+        pddl_plan_op_names_t plan;
+        pddlPlanOpNamesInit(&plan);
+        extractValidPlan(search, &plan);
+        if (C.optimal_cost >= 0){
+            // Compared by value, so a float cost can match as well
+            pddl_num_t opt;
+            pddlNumSetInt(&opt, C.optimal_cost);
+            assert(pddlNumCmp(&plan.cost, &opt) == 0);
+        }
+        pddlPlanOpNamesFree(&plan);
+        break;
+    }
+    case PDDL_SEARCH_EXHAUSTED:
+        assert(C.optimal_cost < 0);
+        break;
+    case PDDL_SEARCH_ERR:
+        pddlErrPrint(&C.err, 1, stderr);
+        assert(0 && "ERR status");
+        break;
+    case PDDL_SEARCH_CONT:
+        assert(0);
+        break;
+    }
+
+    pddlSearchDel(search);
+    pddlLiftedHeurDel(heur);
+    pddlLiftedHeurDel(tb_ff);
+    pddlLiftedHeurDel(tb_add);
+}
+
 /* Asserts that the admissibility of HEUR is ADMISSIBLE and deletes it */
 static void assertLiftedHeurAdmissible(pddl_lifted_heur_t *heur,
                                        pddl_bool_t admissible)

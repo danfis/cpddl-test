@@ -2752,6 +2752,8 @@ lplan-gbfs-ff-anytime = ["lplan", "gbfs", "ff", "<OUT>plan", "--anytime"]
 lplan-lazy-ff-anytime = ["lplan", "lazy", "ff", "<OUT>plan", "--anytime"]
 lplan-astar-hmax-anytime = ["lplan", "astar", "hmax", "<OUT>plan", "--anytime"]
 lplan-astar-blind-bound = ["lplan", "astar", "blind", "stdout", "--plan-cost-upper-bound", "0-1e"]
+lplan-astar-hmax-tb-ff = ["lplan", "astar", "hmax", "stdout", "--tb-heur", "ff", "--tb-heur", "hadd"]
+lplan-gbfs-ff-tb-hadd = ["lplan", "gbfs", "ff", "stdout", "--tb-heur", "hadd"]
 
 # --- gplan ---
 gplan-gbfs-ff = ["gplan", "gbfs", "ff", "stdout"]
@@ -2835,6 +2837,8 @@ lplan-astar-hmax = ["ipc-2014/seq-opt/transport/p01"]
 lplan-gbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-lazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-astar-hmax-tb-ff = ["ipc-2014/seq-opt/transport/p01"]
+lplan-gbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
 "regex:^translate.*$" = [
     "ipc-2023/num/counters/pfile1",
@@ -3010,6 +3014,8 @@ lplan-lazy-hadd = "script:plan-out-reduce-to-plan-found"
 lplan-astar-blind = "script:plan-out-reduce-to-plan-cost"
 lplan-astar-hmax = "script:plan-out-reduce-to-plan-cost"
 lplan-astar-homo-lmc = "script:plan-out-reduce-to-plan-cost"
+lplan-astar-hmax-tb-ff = "script:plan-out-reduce-to-plan-cost"
+lplan-gbfs-ff-tb-hadd = "script:plan-out-reduce-to-plan-found"
 
 gplan-gbfs-ff = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-hadd = "script:plan-out-reduce-to-plan-found"
