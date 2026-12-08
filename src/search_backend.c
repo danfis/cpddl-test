@@ -6,16 +6,18 @@
 
 /*
  * Tests of the contract of the search backend (src/search_backend.h) on
- * the FDR backend, in particular of the orders of calls that the search
- * algorithms do not use but the contract allows.
+ * the FDR backend and the PDDL backend, in particular of the orders of
+ * calls that the search algorithms do not use but the contract allows.
  *
- * All tests are TEST_ONCE (not per task).
+ * The tests of the FDR backend are TEST_ONCE on hand-built tasks, the
+ * test of the PDDL backend runs on the tasks.
  * Run with:  cd tests && make && ./test -a -T _ -s search_backend_
  */
 
 #include "src/search_backend.h"
 #include "pddl/alloc.h"
 #include "test.h"
+#include "context.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -165,10 +167,10 @@ TEST_ONCE(search_backend_fdr_contract)
     pddl_heur_t *lmc = pddlHeurLMCut(&fdr, &err);
     pddl_heur_t *gc = pddlHeurGoalCount(&fdr, NULL, &err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &fdr;
-    cfg.heur = lmc;
-    cfg.tb_heurs[0] = gc;
-    cfg.tb_heurs_size = 1;
+    cfg.fdr.task = &fdr;
+    cfg.fdr.heur = lmc;
+    cfg.fdr.tb_heurs[0] = gc;
+    cfg.fdr.tb_heurs_size = 1;
     pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
     assert(be != NULL);
     int ret;
@@ -180,17 +182,18 @@ TEST_ONCE(search_backend_fdr_contract)
         assert(BE_HEUR_TB_ID(be, 0) == 1);
     }
 
-    // insert_init twice
+    // insert_init twice; the FDR backend never knows a dead end
     pddl_state_id_t id;
     pddl_bool_t is_new;
+    pddl_bool_t is_dead_end;
     pddl_num_t g;
-    ret = BE_INSERT_INIT(be, &id, &g, &is_new, &err);
+    ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
     assert(ret == 0);
-    assert(id == 0 && is_new);
+    assert(id == 0 && is_new && !is_dead_end);
     assertInt(&g, 0);
-    ret = BE_INSERT_INIT(be, &id, &g, &is_new, &err);
+    ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
     assert(ret == 0);
-    assert(id == 0 && !is_new);
+    assert(id == 0 && !is_new && !is_dead_end);
     assertInt(&g, 0);
 
     // The initial state as CUR
@@ -357,7 +360,7 @@ TEST_ONCE(search_backend_fdr_heur)
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &fdr;
+    cfg.fdr.task = &fdr;
     pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
     assert(be != NULL);
     assert(BE_HEUR_ID(be) == -1);
@@ -365,15 +368,17 @@ TEST_ONCE(search_backend_fdr_heur)
     BE_DEL(be);
 
     pddl_heur_t *de = pddlHeurDeadEnd();
-    cfg.heur = de;
+    cfg.fdr.heur = de;
     be = pddlSearchBackendNew(&cfg, &err);
     assert(be != NULL);
     assert(BE_HEUR_ID(be) == 0);
     pddl_state_id_t id;
     pddl_bool_t is_new;
+    pddl_bool_t is_dead_end;
     pddl_num_t g;
-    int ret = BE_INSERT_INIT(be, &id, &g, &is_new, &err);
+    int ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
     assert(ret == 0);
+    assert(!is_dead_end);
     load(be, id, 0, &err);
     pddl_num_t h;
     ret = BE_STATE_HEUR(be, 0, &h, &err);
@@ -382,4 +387,196 @@ TEST_ONCE(search_backend_fdr_heur)
     BE_DEL(be);
     pddlHeurDel(de);
     pddlFDRFree(&fdr);
+}
+
+
+/** Returns a node snapshot of the state ID with the g-value G */
+static pddl_search_space_node_t nodeNum(pddl_state_id_t id,
+                                        const pddl_num_t *g)
+{
+    pddl_search_space_node_t n;
+    memset(&n, 0, sizeof(n));
+    n.id = id;
+    n.parent_id = PDDL_NO_STATE_ID;
+    pddlNumSet(&n.g_value, g);
+    return n;
+}
+
+/*
+ * The PDDL backend keeps the contract on the task (without a heuristic):
+ * insert_init twice; succ_is_goal before and after succ_insert;
+ * succ_insert twice; the same successors in the same order when the
+ * iteration is interrupted by load_state, state_write and plan extraction
+ * (of a valid and an invalid path, and of a path from another state than
+ * the expanded one); plan extraction after the end of the iteration does
+ * not affect the next iteration; and plans with operator IDs are not
+ * supported. A task whose goal is not supported fails in the constructor.
+ */
+TEST(search_backend_pddl_contract, lifted_search)
+{
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
+    if (be == NULL){
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        return;
+    }
+    assert(BE_HEUR_ID(be) == -1);
+    assert(BE_HEUR_TB_SIZE(be) == 0);
+
+    // insert_init twice
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end, is_dead_end2;
+    pddl_num_t g_init, g2;
+    int ret = BE_INSERT_INIT(be, &id, &g_init, &is_new, &is_dead_end,
+                             &C.err);
+    assert(ret == 0);
+    assert(id == 0 && is_new);
+    ret = BE_INSERT_INIT(be, &id, &g2, &is_new, &is_dead_end2, &C.err);
+    assert(ret == 0);
+    assert(id == 0 && !is_new);
+    assert(is_dead_end == is_dead_end2);
+    assert(pddlNumExactEq(&g_init, &g2));
+    if (is_dead_end){
+        BE_DEL(be);
+        return;
+    }
+    pddl_search_space_node_t init = nodeNum(0, &g_init);
+
+    // The full iteration over the successors of the initial state
+    ret = BE_LOAD_STATE(be, &init, &C.err);
+    assert(ret == 0);
+    int r = BE_EXPAND(be, &C.err);
+    assert(r == 0 || r == 1);
+    PDDL_IVEC(ids);
+    int size = 0, alloc = 0;
+    pddl_num_t *g = NULL;
+    while ((ret = BE_SUCC_NEXT(be, &C.err)) == 0){
+        if (size == alloc){
+            alloc = (alloc == 0 ? 16 : 2 * alloc);
+            g = PDDL_REALLOC_ARR(g, pddl_num_t, alloc);
+        }
+        ret = BE_SUCC_G(be, g + size, &C.err);
+        assert(ret == 0);
+        int op_id;
+        ret = BE_SUCC_OP_ID(be, &op_id, &C.err);
+        assert(ret == 0 && op_id >= 0);
+        pddl_bool_t is_goal1, is_goal2;
+        ret = BE_SUCC_IS_GOAL(be, &is_goal1, &C.err);
+        assert(ret == 0);
+        pddl_state_id_t sid, sid2;
+        ret = BE_SUCC_INSERT(be, &sid, &is_new, &C.err);
+        assert(ret == 0 && sid != PDDL_NO_STATE_ID);
+        ret = BE_SUCC_INSERT(be, &sid2, &is_new, &C.err);
+        assert(ret == 0 && sid2 == sid && !is_new);
+        ret = BE_SUCC_IS_GOAL(be, &is_goal2, &C.err);
+        assert(ret == 0 && is_goal1 == is_goal2);
+        pddlIVecPush(&ids, sid);
+        ++size;
+    }
+    assert(ret == 1);
+    assert(r == 1 || size == 0);
+    // Stays exhausted
+    ret = BE_SUCC_NEXT(be, &C.err);
+    assert(ret == 1);
+
+    if (size > 0){
+        // The same iteration interrupted after the first successor
+        ret = BE_LOAD_STATE(be, &init, &C.err);
+        assert(ret == 0);
+        r = BE_EXPAND(be, &C.err);
+        assert(r == 1);
+        ret = BE_SUCC_NEXT(be, &C.err);
+        assert(ret == 0);
+        pddl_state_id_t sid;
+        ret = BE_SUCC_INSERT(be, &sid, &is_new, &C.err);
+        assert(ret == 0 && sid == (pddl_state_id_t)pddlIVecGet(&ids, 0));
+        assert(!is_new);
+
+        // load_state and state_write of the successor
+        pddl_search_space_node_t succ = nodeNum(sid, g + 0);
+        ret = BE_LOAD_STATE(be, &succ, &C.err);
+        assert(ret == 0);
+        FILE *f = tmpfile();
+        assert(f != NULL);
+        ret = BE_STATE_WRITE(be, f, &C.err);
+        assert(ret == 0);
+        fclose(f);
+
+        // The plan of the path from the initial state to the successor
+        pddl_search_space_node_t path[2] = { init, succ };
+        pddl_plan_op_names_t plan;
+        pddlPlanOpNamesInit(&plan);
+        ret = BE_EXTRACT_PLAN_OP_NAMES(be, path, 2, &plan, &C.err);
+        assert(ret == 0);
+        assert(plan.op_size == 1);
+        assert(pddlNumExactEq(&plan.cost, g + 0));
+
+        // No action leads from a state to itself
+        pddl_search_space_node_t bad[2] = { init, init };
+        assert(!pddlErrIsSet(&C.err));
+        ret = BE_EXTRACT_PLAN_OP_NAMES(be, bad, 2, &plan, &C.err);
+        assert(ret == -1);
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+
+        // A path starting in the successor: the backend has to find the
+        // applicable actions of a state other than the expanded one (the
+        // path may or may not be valid)
+        pddl_search_space_node_t back[2] = { succ, init };
+        ret = BE_EXTRACT_PLAN_OP_NAMES(be, back, 2, &plan, &C.err);
+        assert(ret == 0 || ret == -1);
+        pddlErrClear(&C.err);
+
+        // Operator IDs are not supported
+        pddl_plan_op_ids_t plan_ids;
+        pddlPlanOpIDsInit(&plan_ids);
+        ret = BE_EXTRACT_PLAN_OP_IDS(be, path, 2, &plan_ids, &C.err);
+        assert(ret == -1);
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        pddlPlanOpIDsFree(&plan_ids);
+
+        // The rest of the iteration is not affected
+        for (int i = 1; i < size; ++i){
+            ret = BE_SUCC_NEXT(be, &C.err);
+            assert(ret == 0);
+            pddl_num_t gi;
+            ret = BE_SUCC_G(be, &gi, &C.err);
+            assert(ret == 0 && pddlNumExactEq(&gi, g + i));
+            ret = BE_SUCC_INSERT(be, &sid, &is_new, &C.err);
+            assert(ret == 0);
+            assert(sid == (pddl_state_id_t)pddlIVecGet(&ids, i));
+            assert(!is_new);
+        }
+        ret = BE_SUCC_NEXT(be, &C.err);
+        assert(ret == 1);
+
+        // Plan extraction after the end of the iteration, and then the
+        // same full iteration again
+        ret = BE_EXTRACT_PLAN_OP_NAMES(be, back, 2, &plan, &C.err);
+        assert(ret == 0 || ret == -1);
+        pddlErrClear(&C.err);
+        ret = BE_LOAD_STATE(be, &init, &C.err);
+        assert(ret == 0);
+        r = BE_EXPAND(be, &C.err);
+        assert(r == 1);
+        for (int i = 0; i < size; ++i){
+            ret = BE_SUCC_NEXT(be, &C.err);
+            assert(ret == 0);
+            ret = BE_SUCC_INSERT(be, &sid, &is_new, &C.err);
+            assert(ret == 0);
+            assert(sid == (pddl_state_id_t)pddlIVecGet(&ids, i));
+            assert(!is_new);
+        }
+        ret = BE_SUCC_NEXT(be, &C.err);
+        assert(ret == 1);
+        pddlPlanOpNamesFree(&plan);
+    }
+
+    pddlIVecFree(&ids);
+    if (g != NULL)
+        PDDL_FREE(g);
+    BE_DEL(be);
 }

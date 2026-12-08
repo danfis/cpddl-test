@@ -69,6 +69,7 @@ TESTS += endomorphism
 TESTS += lifted_heur
 TESTS += subprocess
 TESTS += lifted_search
+TESTS += lifted_search_cmp
 TESTS += strips_maker
 TESTS += strips_state_space
 TESTS += fdr_state_packer

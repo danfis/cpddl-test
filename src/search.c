@@ -98,11 +98,11 @@ static void _searchCfg(pddl_heur_t *heur,
                        pddl_bool_t succ_gen_tree_order)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = search;
-    cfg.heur = heur;
+    cfg.fdr.heur = heur;
     cfg.h_weight = h_weight;
-    cfg.succ_gen_tree_order = succ_gen_tree_order;
+    cfg.fdr.succ_gen_tree_order = succ_gen_tree_order;
     if (search == PDDL_SEARCH_ASTAR){
         testOptimalSearch(&cfg);
     }else{
@@ -208,7 +208,7 @@ static pddl_search_t *searchNewHeur(const pddl_search_config_t *cfg,
 {
     pddl_search_config_t cfg_heur = *cfg;
     *heur = new_heur();
-    cfg_heur.heur = *heur;
+    cfg_heur.fdr.heur = *heur;
     pddl_search_t *search = pddlSearchNew(&cfg_heur, &C.err);
     assert(search != NULL);
     return search;
@@ -253,15 +253,15 @@ static void searchAStarLMCutPacker(pddl_fdr_state_packer_layout_t layout,
                                    float time_limit)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
-    assert(cfg.state_pool.packer_cfg.layout
+    assert(cfg.fdr.state_pool.packer_cfg.layout
                 == PDDL_FDR_STATE_PACKER_LAYOUT_FFD);
     pddl_search_stat_t stat_ffd;
     int cost_ffd = runSearch(&cfg, heurNewLMCut, &stat_ffd);
 
-    cfg.state_pool.packer_cfg.layout = layout;
-    cfg.state_pool.packer_cfg.ilp_time_limit = time_limit;
+    cfg.fdr.state_pool.packer_cfg.layout = layout;
+    cfg.fdr.state_pool.packer_cfg.ilp_time_limit = time_limit;
     pddl_search_stat_t stat;
     int cost = runSearch(&cfg, heurNewLMCut, &stat);
 
@@ -308,17 +308,17 @@ static void searchAStarPool(heur_new_fn new_heur,
                             pddl_bool_t incremental_insert)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
-    assert(cfg.state_pool.type == PDDL_FDR_STATE_POOL_ARRAY);
+    assert(cfg.fdr.state_pool.type == PDDL_FDR_STATE_POOL_ARRAY);
     pddl_search_stat_t stat_array;
     int cost_array = runSearch(&cfg, new_heur, &stat_array);
 
-    cfg.state_pool.type = type;
-    cfg.state_pool.tree_min_state_size = 0;
-    cfg.state_pool.fallback_to_ffd_array_check_states = check_states;
-    cfg.state_pool.fallback_to_ffd_array_min_ratio = min_ratio;
-    cfg.state_pool_incremental_insert = incremental_insert;
+    cfg.fdr.state_pool.type = type;
+    cfg.fdr.state_pool.tree_min_state_size = 0;
+    cfg.fdr.state_pool.fallback_to_ffd_array_check_states = check_states;
+    cfg.fdr.state_pool.fallback_to_ffd_array_min_ratio = min_ratio;
+    cfg.fdr.state_pool_incremental_insert = incremental_insert;
     pddl_search_stat_t stat;
     int cost = runSearch(&cfg, new_heur, &stat);
 
@@ -422,7 +422,7 @@ TEST(search_blind_pool_tree_or_ffd_array_incremental, search)
 static void searchGreedyReopen(heur_new_fn new_heur, pddl_search_alg_t alg)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
     assert(!cfg.greedy_reopen_closed_states);
     pddl_search_stat_t stat;
@@ -500,7 +500,7 @@ TEST(search_astar_saturated_cost, search)
     initFDRWithOpCost(&fdr, cost);
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &fdr;
+    cfg.fdr.task = &fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
@@ -549,9 +549,9 @@ TEST(search_wastar_saturated_weight, search)
 {
     pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_WEIGHTED_ASTAR;
-    cfg.heur = heur;
+    cfg.fdr.heur = heur;
     cfg.h_weight = INT_MAX;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
@@ -596,14 +596,14 @@ TEST(search_wastar_saturated_weight, search)
 TEST(search_gbfs_saturated_cost, search)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_GBFS;
     pddl_search_stat_t stat;
     int orig_cost = runSearch(&cfg, heurNewHFF, &stat);
 
     pddl_fdr_t fdr;
     initFDRWithOpCost(&fdr, INT_MAX / 2);
-    cfg.fdr = &fdr;
+    cfg.fdr.task = &fdr;
     pddl_search_status_t ret = runSearchStatus(&cfg, heurNewHFF, &stat);
 
     switch (ret){
@@ -641,7 +641,7 @@ static pddl_search_status_t runSearchPlan(const pddl_search_config_t *cfg,
     *cost = -1;
     if (ret == PDDL_SEARCH_FOUND){
         pddl_plan_op_ids_t plan;
-        extractPlan(search, cfg->fdr, &plan);
+        extractPlan(search, cfg->fdr.task, &plan);
         *cost = planCost(&plan);
         pddlPlanOpIDsFree(&plan);
     }
@@ -677,7 +677,7 @@ static void assertNoPlanWithinUpperBound(const pddl_search_config_t *cfg,
 TEST(search_astar_upper_bound, search)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
     cfg.astar_stop_on_f_above_upper_bound = pddl_false;
 
@@ -729,7 +729,7 @@ TEST(search_gbfs_upper_bound, search)
         return;
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_GBFS;
     cfg.greedy_reopen_closed_states = pddl_true;
     pddlNumSetInt(&cfg.plan_cost_upper_bound, C.optimal_cost);
@@ -770,7 +770,7 @@ TEST(search_gbfs_upper_bound, search)
 TEST(search_upper_bound_negative, search)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
     pddlNumSetInt(&cfg.plan_cost_upper_bound, -1);
 
@@ -798,7 +798,7 @@ TEST(search_astar_upper_bound_f_stop, search)
         return;
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
     assert(cfg.astar_stop_on_f_above_upper_bound);
     pddlNumSetInt(&cfg.plan_cost_upper_bound, C.optimal_cost);
@@ -865,7 +865,7 @@ TEST(search_wastar_upper_bound_no_f_stop, search)
         return;
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_WEIGHTED_ASTAR;
     cfg.h_weight = 2;
     assert(cfg.astar_stop_on_f_above_upper_bound);
@@ -942,9 +942,9 @@ static void searchAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
 
     pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
-    cfg.heur = heur;
+    cfg.fdr.heur = heur;
     cfg.greedy_reopen_closed_states = reopen;
 
     int num_plans;
@@ -1007,9 +1007,9 @@ TEST(search_anytime_astar_lmc, search)
 
     pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &C.fdr;
+    cfg.fdr.task = &C.fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
-    cfg.heur = heur;
+    cfg.fdr.heur = heur;
 
     int num_plans;
     int cost = runAnytime(&cfg, &num_plans);
@@ -1153,7 +1153,7 @@ static void searchDumpTiny(void)
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr, pddl_false);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &fdr;
+    cfg.fdr.task = &fdr;
     cfg.alg = PDDL_SEARCH_ASTAR;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
@@ -1225,9 +1225,9 @@ static void searchDumpTinyGreedy(pddl_search_alg_t alg,
     tinyTaskInit(&fdr, pddl_true);
     pddl_heur_t *heur = pddlHeurGoalCount(&fdr, NULL, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr = &fdr;
+    cfg.fdr.task = &fdr;
     cfg.alg = alg;
-    cfg.heur = heur;
+    cfg.fdr.heur = heur;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
 
