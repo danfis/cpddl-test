@@ -178,8 +178,21 @@ TEST(lifted_search_unit_cost, pddl_unit_cost)
     assert(st == 0);
 }
 
+/* Extracts the plan found by SEARCH into PLAN (initialized by the caller)
+ * and validates it */
+static void extractValidPlan(pddl_search_t *search, pddl_plan_op_names_t *plan)
+{
+    int ret = pddlSearchExtractPlanOpNames(search, plan, &C.err);
+    if (ret != 0)
+        pddlErrPrint(&C.err, 1, stderr);
+    assert(ret == 0);
+    fflush(stdout);
+    int val = validatePlanOpNames(plan);
+    assert(val == 0);
+}
+
 static void _lifted_search(pddl_lifted_heur_t *heur,
-                           pddl_lifted_search_alg_t search_alg,
+                           pddl_search_alg_t search_alg,
                            pddl_lifted_app_action_backend_t app_action,
                            int compare_to_optimal_cost,
                            pddl_bool_t enforce_non_decreasing_state_metric)
@@ -191,56 +204,57 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
         return;
     }
 
-    pddl_lifted_search_config_t cfg = PDDL_LIFTED_SEARCH_CONFIG_INIT;
-    cfg.pddl = &C.pddl;
-    cfg.alg = search_alg;
-    cfg.heur = heur;
-    cfg.succ_gen = app_action;
-    cfg.enforce_non_decreasing_state_metric
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    cfg.pddl.heur = heur;
+    cfg.pddl.succ_gen = app_action;
+    cfg.pddl.enforce_non_decreasing_state_metric
         = enforce_non_decreasing_state_metric;
+    cfg.alg = search_alg;
     //pddlErrLogEnable(&C.err, stdout);
 
-    pddl_lifted_search_t *search = pddlLiftedSearchNew(&cfg, &C.err);
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     if (search == NULL){
         pddlErrPrint(&C.err, 1, stderr);
-        assert(0 && "pddlLiftedSearchNew failed");
+        assert(0 && "pddlSearchNew failed");
     }
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
-    while (st == PDDL_LIFTED_SEARCH_CONT)
-        st = pddlLiftedSearchStep(search, &C.err);
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    while (st == PDDL_SEARCH_CONT)
+        st = pddlSearchStep(search, &C.err);
 
-    if (st == PDDL_LIFTED_SEARCH_FOUND
-            && search_alg != PDDL_LIFTED_SEARCH_ASTAR){
-        pddl_lifted_search_stat_t stat;
-        pddlLiftedSearchStat(search, &stat);
+    if (st == PDDL_SEARCH_FOUND && search_alg != PDDL_SEARCH_ASTAR){
+        pddl_search_stat_t stat;
+        pddlSearchStat(search, &stat);
         printf("Expanded: %lu\n", (unsigned long)stat.expanded);
     }
 
     switch (st){
-    case PDDL_LIFTED_SEARCH_FOUND: {
-        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
+    case PDDL_SEARCH_FOUND: {
+        pddl_plan_op_names_t plan;
+        pddlPlanOpNamesInit(&plan);
+        extractValidPlan(search, &plan);
         char cost[64];
-        if (search_alg == PDDL_LIFTED_SEARCH_ASTAR)
-            printf("Cost: %s\n", pddlNumFmt(&plan->cost, cost, sizeof(cost)));
-        fflush(stdout);
-        int val = validatePlanOpNames(plan);
-        assert(val == 0);
+        if (search_alg == PDDL_SEARCH_ASTAR){
+            printf("Cost: %s\n", pddlNumFmt(&plan.cost, cost, sizeof(cost)));
+            fflush(stdout);
+        }
         if (compare_to_optimal_cost && C.optimal_cost >= 0){
             // Compared by value, so a float cost can match as well
             pddl_num_t opt;
             pddlNumSetInt(&opt, C.optimal_cost);
-            int cmp = pddlNumCmp(&plan->cost, &opt);
-            if (search_alg == PDDL_LIFTED_SEARCH_ASTAR)
+            int cmp = pddlNumCmp(&plan.cost, &opt);
+            if (search_alg == PDDL_SEARCH_ASTAR)
                 assert(cmp == 0);
             assert(cmp >= 0);
         }
+        pddlPlanOpNamesFree(&plan);
         break;
     }
-    case PDDL_LIFTED_SEARCH_EXHAUSTED:
+    case PDDL_SEARCH_EXHAUSTED:
         assert(C.optimal_cost < 0);
         printf("Unsolvable\n");
         break;
-    case PDDL_LIFTED_SEARCH_ERR:
+    case PDDL_SEARCH_ERR:
         assert(pddlErrIsSet(&C.err));
         pddlErrPrint(&C.err, 1, stderr);
         // An error is the expected outcome of a violated enforcement
@@ -250,12 +264,12 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
         }
         assert(0 && "ERR status");
         break;
-    case PDDL_LIFTED_SEARCH_CONT:
+    case PDDL_SEARCH_CONT:
         assert(0);
         break;
     }
     fflush(stdout);
-    pddlLiftedSearchDel(search);
+    pddlSearchDel(search);
     pddlLiftedHeurDel(heur);
 }
 
@@ -266,14 +280,14 @@ TEST_COND(lifted_blind_search_sql, lifted_search, SQLITE)
         return;
     }
     _lifted_search(pddlLiftedHeurBlind(),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_SQL, 1, pddl_false);
 }
 
 TEST(lifted_blind_search_dl, lifted_search)
 {
     _lifted_search(pddlLiftedHeurBlind(),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
@@ -290,7 +304,7 @@ TEST(lifted_blind_search_enforce_metric_dl, lifted_search)
         return;
 
     _lifted_search(pddlLiftedHeurBlind(),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_true);
 }
 
@@ -301,49 +315,49 @@ TEST_COND(lifted_search_astar_hmax_sql, lifted_search_heur, SQLITE)
         return;
     }
     _lifted_search(pddlLiftedHeurHMax(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_SQL, 1, pddl_false);
 }
 
 TEST(lifted_search_astar_hmax_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHMax(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
 TEST(lifted_search_gbfs_hadd_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHAdd(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_GBFS,
+                   PDDL_SEARCH_GBFS,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
 TEST(lifted_search_gbfs_hff_add_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_GBFS,
+                   PDDL_SEARCH_GBFS,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
 TEST(lifted_search_gbfs_hff_max_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHFFMax(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_GBFS,
+                   PDDL_SEARCH_GBFS,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
 TEST(lifted_search_lazy_hadd_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHAdd(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_LAZY,
+                   PDDL_SEARCH_LAZY,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
 TEST(lifted_search_lazy_hff_add_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_LAZY,
+                   PDDL_SEARCH_LAZY,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
@@ -354,14 +368,14 @@ TEST_COND(lifted_blind_search_unit_cost_sql, lifted_search_unit_cost, SQLITE)
         return;
     }
     _lifted_search(pddlLiftedHeurBlind(),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_SQL, 0, pddl_false);
 }
 
 TEST(lifted_blind_search_unit_cost_dl, lifted_search_unit_cost)
 {
     _lifted_search(pddlLiftedHeurBlind(),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_DL, 0, pddl_false);
 }
 
@@ -372,7 +386,7 @@ TEST_COND(lifted_search_astar_unit_cost_hmax_sql, lifted_search_unit_cost, SQLIT
         return;
     }
     _lifted_search(pddlLiftedHeurHMax(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_SQL, 0, pddl_false);
 }
 
@@ -383,7 +397,7 @@ TEST(lifted_search_astar_unit_cost_hmax_dl, lifted_search_unit_cost)
         return;
     }
     _lifted_search(pddlLiftedHeurHMax(&C.pddl, &C.err),
-                   PDDL_LIFTED_SEARCH_ASTAR,
+                   PDDL_SEARCH_ASTAR,
                    PDDL_LIFTED_APP_ACTION_DL, 0, pddl_false);
 }
 
@@ -414,21 +428,21 @@ static void assertLiftedHeur(const pddl_lifted_heur_t *heur)
 /* Creates a lifted search with the algorithm ALG guided by HEUR using the
  * datalog-based successor generator and the plan cost bound BOUND (NULL
  * for no bound). */
-static pddl_lifted_search_t *liftedSearchNew(pddl_lifted_heur_t *heur,
-                                             pddl_lifted_search_alg_t alg,
-                                             const pddl_num_t *bound)
+static pddl_search_t *liftedSearchNew(pddl_lifted_heur_t *heur,
+                                      pddl_search_alg_t alg,
+                                      const pddl_num_t *bound)
 {
-    pddl_lifted_search_config_t cfg = PDDL_LIFTED_SEARCH_CONFIG_INIT;
-    cfg.pddl = &C.pddl;
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    cfg.pddl.heur = heur;
+    cfg.pddl.succ_gen = PDDL_LIFTED_APP_ACTION_DL;
     cfg.alg = alg;
-    cfg.heur = heur;
-    cfg.succ_gen = PDDL_LIFTED_APP_ACTION_DL;
     if (bound != NULL)
         pddlNumSet(&cfg.plan_cost_upper_bound, bound);
-    pddl_lifted_search_t *search = pddlLiftedSearchNew(&cfg, &C.err);
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     if (search == NULL)
         pddlErrPrint(&C.err, 1, stderr);
-    assert(search != NULL && "pddlLiftedSearchNew failed");
+    assert(search != NULL && "pddlSearchNew failed");
     return search;
 }
 
@@ -437,51 +451,52 @@ static pddl_lifted_search_t *liftedSearchNew(pddl_lifted_heur_t *heur,
  * replaced the previous one instead of being appended to it), asserts that
  * it is strictly cheaper than the previous one, lowers the upper bound on
  * the plan cost to cost - eps, and continues the search. It asserts that
- * the search ends with PDDL_LIFTED_SEARCH_EXHAUSTED, stores the number of
- * found plans in *NUM_PLANS and the cost of the last plan in *LAST_COST. */
+ * the search ends with PDDL_SEARCH_EXHAUSTED, stores the number of found
+ * plans in *NUM_PLANS and the cost of the last plan in *LAST_COST. */
 static void runLiftedAnytime(pddl_lifted_heur_t *heur,
-                             pddl_lifted_search_alg_t alg,
+                             pddl_search_alg_t alg,
                              int *num_plans,
                              pddl_num_t *last_cost)
 {
     assertLiftedHeur(heur);
-    pddl_lifted_search_t *search = liftedSearchNew(heur, alg, NULL);
+    pddl_search_t *search = liftedSearchNew(heur, alg, NULL);
     *num_plans = 0;
     pddlNumSetInf(last_cost);
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
+    pddl_plan_op_names_t plan;
+    pddlPlanOpNamesInit(&plan);
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
     for (;;){
-        while (st == PDDL_LIFTED_SEARCH_CONT)
-            st = pddlLiftedSearchStep(search, &C.err);
-        if (st != PDDL_LIFTED_SEARCH_FOUND)
+        while (st == PDDL_SEARCH_CONT)
+            st = pddlSearchStep(search, &C.err);
+        if (st != PDDL_SEARCH_FOUND)
             break;
 
-        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
-        int val = validatePlanOpNames(plan);
-        assert(val == 0);
-        assert(pddlNumLT(&plan->cost, last_cost));
-        pddlNumSet(last_cost, &plan->cost);
+        extractValidPlan(search, &plan);
+        assert(pddlNumLT(&plan.cost, last_cost));
+        pddlNumSet(last_cost, &plan.cost);
         ++*num_plans;
 
         pddl_num_t bound;
         int ret = pddlNumSubToErr(&bound, last_cost, &pddl_num_eps, &C.err);
         assert(ret == 0);
-        pddlLiftedSearchSetPlanCostUpperBound(search, &bound);
-        st = pddlLiftedSearchStep(search, &C.err);
+        pddlSearchSetPlanCostUpperBound(search, &bound);
+        st = pddlSearchStep(search, &C.err);
     }
     switch (st){
-    case PDDL_LIFTED_SEARCH_CONT:
-    case PDDL_LIFTED_SEARCH_FOUND:
+    case PDDL_SEARCH_CONT:
+    case PDDL_SEARCH_FOUND:
         assert(0);
         break;
-    case PDDL_LIFTED_SEARCH_ERR:
+    case PDDL_SEARCH_ERR:
         assert(pddlErrIsSet(&C.err));
         pddlErrPrint(&C.err, 1, stderr);
         assert(0 && "ERR status");
         break;
-    case PDDL_LIFTED_SEARCH_EXHAUSTED:
+    case PDDL_SEARCH_EXHAUSTED:
         break;
     }
-    pddlLiftedSearchDel(search);
+    pddlPlanOpNamesFree(&plan);
+    pddlSearchDel(search);
     pddlLiftedHeurDel(heur);
 }
 
@@ -489,7 +504,7 @@ static void runLiftedAnytime(pddl_lifted_heur_t *heur,
  * checks that it finds at least one plan and that the last plan is not
  * cheaper than the optimal one. Only tasks with a known optimal cost are
  * used. */
-static void liftedAnytimeGreedy(pddl_lifted_search_alg_t alg)
+static void liftedAnytimeGreedy(pddl_search_alg_t alg)
 {
     if (C.optimal_cost < 0)
         return;
@@ -506,13 +521,13 @@ static void liftedAnytimeGreedy(pddl_lifted_search_alg_t alg)
 
 /*
  * Anytime lifted GBFS with FF finds plans with strictly decreasing costs,
- * never cheaper than the optimal cost, and ends with
- * PDDL_LIFTED_SEARCH_EXHAUSTED. Only tasks with a known optimal cost are
+ * never cheaper than the optimal cost, and ends with PDDL_SEARCH_EXHAUSTED.
+ * Only tasks with a known optimal cost are
  * used (the same holds for all lifted_search_anytime_* tests).
  */
 TEST(lifted_search_anytime_gbfs_hff_add_dl, lifted_search_heur)
 {
-    liftedAnytimeGreedy(PDDL_LIFTED_SEARCH_GBFS);
+    liftedAnytimeGreedy(PDDL_SEARCH_GBFS);
 }
 
 /*
@@ -522,12 +537,12 @@ TEST(lifted_search_anytime_gbfs_hff_add_dl, lifted_search_heur)
  */
 TEST(lifted_search_anytime_lazy_hff_add_dl, lifted_search_heur)
 {
-    liftedAnytimeGreedy(PDDL_LIFTED_SEARCH_LAZY);
+    liftedAnytimeGreedy(PDDL_SEARCH_LAZY);
 }
 
 /*
  * Anytime lifted A* with h^max finds exactly one plan, which is optimal,
- * and then ends with PDDL_LIFTED_SEARCH_EXHAUSTED.
+ * and then ends with PDDL_SEARCH_EXHAUSTED.
  */
 TEST(lifted_search_anytime_astar_hmax_dl, lifted_search_heur)
 {
@@ -537,7 +552,7 @@ TEST(lifted_search_anytime_astar_hmax_dl, lifted_search_heur)
     int num_plans;
     pddl_num_t cost;
     runLiftedAnytime(pddlLiftedHeurHMax(&C.pddl, &C.err),
-                     PDDL_LIFTED_SEARCH_ASTAR, &num_plans, &cost);
+                     PDDL_SEARCH_ASTAR, &num_plans, &cost);
     assert(num_plans == 1);
     pddl_num_t opt;
     pddlNumSetInt(&opt, C.optimal_cost);
@@ -547,23 +562,23 @@ TEST(lifted_search_anytime_astar_hmax_dl, lifted_search_heur)
 /* Runs lifted A* with h^max and the plan cost bound BOUND until it
  * terminates and returns the final status; the cost of the found plan, if
  * any, is stored in COST. */
-static pddl_lifted_search_status_t
-liftedAStarWithBound(const pddl_num_t *bound, pddl_num_t *cost)
+static pddl_search_status_t liftedAStarWithBound(const pddl_num_t *bound,
+                                                 pddl_num_t *cost)
 {
     pddl_lifted_heur_t *heur = pddlLiftedHeurHMax(&C.pddl, &C.err);
     assertLiftedHeur(heur);
-    pddl_lifted_search_t *search
-            = liftedSearchNew(heur, PDDL_LIFTED_SEARCH_ASTAR, bound);
-    pddl_lifted_search_status_t st = pddlLiftedSearchInitStep(search, &C.err);
-    while (st == PDDL_LIFTED_SEARCH_CONT)
-        st = pddlLiftedSearchStep(search, &C.err);
-    if (st == PDDL_LIFTED_SEARCH_FOUND){
-        const pddl_plan_op_names_t *plan = pddlLiftedSearchPlan(search);
-        int val = validatePlanOpNames(plan);
-        assert(val == 0);
-        pddlNumSet(cost, &plan->cost);
+    pddl_search_t *search = liftedSearchNew(heur, PDDL_SEARCH_ASTAR, bound);
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    while (st == PDDL_SEARCH_CONT)
+        st = pddlSearchStep(search, &C.err);
+    if (st == PDDL_SEARCH_FOUND){
+        pddl_plan_op_names_t plan;
+        pddlPlanOpNamesInit(&plan);
+        extractValidPlan(search, &plan);
+        pddlNumSet(cost, &plan.cost);
+        pddlPlanOpNamesFree(&plan);
     }
-    pddlLiftedSearchDel(search);
+    pddlSearchDel(search);
     pddlLiftedHeurDel(heur);
     return st;
 }
@@ -571,7 +586,7 @@ liftedAStarWithBound(const pddl_num_t *bound, pddl_num_t *cost)
 /*
  * Lifted A* with h^max and the plan cost bound set to the optimal cost
  * finds an optimal plan, and with the bound set to the optimal cost - eps
- * it ends with PDDL_LIFTED_SEARCH_EXHAUSTED.
+ * it ends with PDDL_SEARCH_EXHAUSTED.
  */
 TEST(lifted_search_astar_hmax_bound_dl, lifted_search_heur)
 {
@@ -581,14 +596,14 @@ TEST(lifted_search_astar_hmax_bound_dl, lifted_search_heur)
     pddl_num_t opt;
     pddlNumSetInt(&opt, C.optimal_cost);
     pddl_num_t cost;
-    pddl_lifted_search_status_t st = liftedAStarWithBound(&opt, &cost);
-    assert(st == PDDL_LIFTED_SEARCH_FOUND);
+    pddl_search_status_t st = liftedAStarWithBound(&opt, &cost);
+    assert(st == PDDL_SEARCH_FOUND);
     assert(pddlNumEq(&cost, &opt));
 
     pddl_num_t bound;
     pddlNumSetIntDelta(&bound, C.optimal_cost, -1);
     st = liftedAStarWithBound(&bound, &cost);
-    assert(st == PDDL_LIFTED_SEARCH_EXHAUSTED);
+    assert(st == PDDL_SEARCH_EXHAUSTED);
 }
 
 /* Asserts that the admissibility of HEUR is ADMISSIBLE and deletes it */
