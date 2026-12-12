@@ -87,6 +87,7 @@ TESTS += slab
 TESTS += idx_set
 TESTS += splaytree
 TESTS += open_list
+TESTS += open_list_trans
 TESTS += ipq
 TESTS += opts
 TESTS += unify
