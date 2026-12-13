@@ -9,9 +9,10 @@
  * the FDR backend and the PDDL backend, in particular of the orders of
  * calls that the search algorithms do not use but the contract allows.
  *
- * The tests of the FDR backend are TEST_ONCE on hand-built tasks, the
- * test of the PDDL backend runs on the tasks.
- * Run with:  cd tests && make && ./test -a -T _ -s search_backend_
+ * Most tests of the FDR backend are TEST_ONCE on hand-built tasks; the
+ * tests of the PDDL backend and search_backend_fdr_pressure run on the
+ * tasks.
+ * Run with:  cd tests && make && ./test -Q -s search_backend_
  */
 
 #include "src/search_backend.h"
@@ -1058,4 +1059,212 @@ TEST(search_backend_pddl_trans, lifted_search)
     succsFree(&sr);
     BE_DEL(be);
     BE_DEL(ref);
+}
+
+/** pressure(): no more states are expanded once this many states are
+ *  stored (the last expansion may store more), and at most this many
+ *  states are expanded */
+#define PRESSURE_STATES 200
+/** pressure(): the maximal number of expanded states whose transitions are
+ *  replayed (the last expanded ones) */
+#define PRESSURE_PARENTS 64
+
+/** Loads the state ID with the g-value G as CUR on both backends and
+ *  asserts that both write it the same */
+static void assertLoadSame(pddl_search_backend_t *be,
+                           pddl_search_backend_t *ref,
+                           pddl_state_id_t id,
+                           const pddl_num_t *g,
+                           pddl_err_t *err)
+{
+    pddl_search_space_node_t n = nodeNum(id, g);
+    int ret = BE_LOAD_STATE(be, &n, err);
+    assert(ret == 0);
+    ret = BE_LOAD_STATE(ref, &n, err);
+    assert(ret == 0);
+    char *s1 = stateStr(be, err);
+    char *s2 = stateStr(ref, err);
+    assert(strcmp(s1, s2) == 0);
+    PDDL_FREE(s1);
+    PDDL_FREE(s2);
+}
+
+/*
+ * Checks that the backend created from CFG gives the right states when
+ * many states are unpacked and stored in the middle of an iteration, i.e.,
+ * that no buffer from which it reuses unpacked states is overwritten while
+ * it is still needed:
+ *
+ * 1. The same states are stored on the tested backend and on another
+ *    (reference) backend, by expanding the stored states in the order of
+ *    their IDs and storing all their successors with succ_insert (at most
+ *    PRESSURE_STATES expansions), and the successors are recorded.
+ * 2. The tested backend starts the iteration over the successors of the
+ *    initial state and creates the first SUCC.
+ * 3. In the middle of that iteration, the recorded transitions of the last
+ *    PRESSURE_PARENTS expanded states are replayed by trans_insert_state,
+ *    which must find the recorded IDs, and the expanded states and their
+ *    last successors are loaded on both backends, which must write them
+ *    the same.
+ * 4. The interrupted iteration must then give the recorded successors of
+ *    the initial state.
+ */
+static void pressure(const pddl_search_config_t *cfg, pddl_err_t *err)
+{
+    pddl_search_backend_t *be = pddlSearchBackendNew(cfg, err);
+    if (be == NULL){
+        assert(pddlErrIsSet(err));
+        pddlErrClear(err);
+        return;
+    }
+    pddl_search_backend_t *ref = pddlSearchBackendNew(cfg, err);
+    assert(ref != NULL);
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    pddl_num_t g_init;
+    int ret = BE_INSERT_INIT(be, &id, &g_init, &is_new, &is_dead_end, err);
+    assert(ret == 0 && id == 0 && is_new);
+    ret = BE_INSERT_INIT(ref, &id, &g_init, &is_new, &is_dead_end, err);
+    assert(ret == 0 && id == 0 && is_new);
+    if (is_dead_end){
+        BE_DEL(be);
+        BE_DEL(ref);
+        return;
+    }
+
+    // Step 1: the same states stored on both backends; g[ID] is the
+    // g-value of the state ID, succs[P] the recorded successors of the
+    // expanded state P (the states are expanded in the order of their IDs)
+    int g_alloc = 2 * PRESSURE_STATES + 64;
+    pddl_num_t *g = PDDL_ALLOC_ARR(pddl_num_t, g_alloc);
+    succs_t *succs = PDDL_ZALLOC_ARR(succs_t, PRESSURE_STATES);
+    pddlNumSet(g + 0, &g_init);
+    int num_states = 1;
+    int num_parents = 0;
+    while (num_parents < num_states && num_parents < PRESSURE_STATES
+            && num_states < PRESSURE_STATES){
+        pddl_search_space_node_t n = nodeNum(num_parents, g + num_parents);
+        succs_t *sb = succs + num_parents;
+        succs_t sr;
+        int ret_be = succsCollect(be, &n, pddl_true, sb, err);
+        int ret_ref = succsCollect(ref, &n, pddl_true, &sr, err);
+        assert(ret_be == ret_ref);
+        if (ret_be != 0){
+            succsFree(sb);
+            succsFree(&sr);
+            memset(sb, 0, sizeof(*sb));
+            break;
+        }
+        assert(sb->size == sr.size);
+        for (int i = 0; i < sb->size; ++i){
+            assert(sb->id[i] == sr.id[i]);
+            assert(sb->is_new[i] == sr.is_new[i]);
+            if (sb->is_new[i]){
+                assert(sb->id[i] == (pddl_state_id_t)num_states);
+                if (num_states == g_alloc){
+                    g_alloc *= 2;
+                    g = PDDL_REALLOC_ARR(g, pddl_num_t, g_alloc);
+                }
+                pddlNumSet(g + num_states++, sb->g + i);
+            }
+        }
+        succsFree(&sr);
+        ++num_parents;
+    }
+
+    if (num_parents > 0 && succs[0].size > 0){
+        // Step 2: the iteration over the successors of the initial state;
+        // succ_is_goal makes the backend create SUCC (it may create it
+        // lazily)
+        pddl_search_space_node_t init = nodeNum(0, &g_init);
+        ret = BE_LOAD_STATE(be, &init, err);
+        assert(ret == 0);
+        ret = BE_EXPAND(be, err);
+        assert(ret == 1);
+        ret = BE_SUCC_NEXT(be, err);
+        assert(ret == 0);
+        pddl_bool_t is_goal;
+        ret = BE_SUCC_IS_GOAL(be, &is_goal, err);
+        assert(ret == 0);
+
+        // Step 3: the transitions of the last expanded states (all their
+        // successors are already stored), and the loads of the expanded
+        // states and their last successors
+        int first = num_parents - PRESSURE_PARENTS;
+        if (first < 0)
+            first = 0;
+        for (int p = num_parents - 1; p >= first; --p){
+            const succs_t *s = succs + p;
+            pddl_search_space_node_t pn = nodeNum(p, g + p);
+            for (int i = 0; i < s->size; ++i){
+                transInsert(be, &pn, s->op[i], s->id[i], pddl_false,
+                            s->g + i, err);
+            }
+            if (s->size > 0){
+                pddl_state_id_t last = s->id[s->size - 1];
+                assertLoadSame(be, ref, last, g + last, err);
+            }
+            assertLoadSame(be, ref, p, g + p, err);
+        }
+
+        // Step 4: the interrupted iteration gives the recorded successors
+        const succs_t *s0 = succs + 0;
+        for (int i = 0; i < s0->size; ++i){
+            if (i > 0){
+                ret = BE_SUCC_NEXT(be, err);
+                assert(ret == 0);
+            }
+            int op;
+            ret = BE_SUCC_OP_ID(be, &op, err);
+            assert(ret == 0 && op == s0->op[i]);
+            pddl_num_t gi;
+            ret = BE_SUCC_G(be, &gi, err);
+            assert(ret == 0 && pddlNumExactEq(&gi, s0->g + i));
+            pddl_state_id_t iid;
+            ret = BE_SUCC_INSERT(be, &iid, &is_new, err);
+            assert(ret == 0 && iid == s0->id[i] && !is_new);
+        }
+        ret = BE_SUCC_NEXT(be, err);
+        assert(ret == 1);
+    }
+
+    for (int p = 0; p < num_parents; ++p)
+        succsFree(succs + p);
+    PDDL_FREE(succs);
+    PDDL_FREE(g);
+    BE_DEL(be);
+    BE_DEL(ref);
+}
+
+/*
+ * The FDR backend on the task gives the right states when many states are
+ * unpacked and stored in the middle of an iteration (see pressure()), with
+ * the tree pool with incremental inserts and with the array pool.
+ */
+TEST(search_backend_fdr_pressure, fdr)
+{
+    for (int variant = 0; variant < 2; ++variant){
+        pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &C.fdr;
+        if (variant == 0){
+            cfg.fdr.state_pool.type = PDDL_FDR_STATE_POOL_TREE;
+            cfg.fdr.state_pool_incremental_insert = pddl_true;
+        }else{
+            cfg.fdr.state_pool.type = PDDL_FDR_STATE_POOL_ARRAY;
+            cfg.fdr.state_pool_incremental_insert = pddl_false;
+        }
+        pressure(&cfg, &C.err);
+    }
+}
+
+/*
+ * The PDDL backend on the task gives the right states when many states are
+ * unpacked and stored in the middle of an iteration (see pressure()).
+ */
+TEST(search_backend_pddl_pressure, lifted_search)
+{
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    pressure(&cfg, &C.err);
 }
