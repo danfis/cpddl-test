@@ -390,6 +390,220 @@ TEST_ONCE(search_backend_fdr_heur)
 }
 
 
+/** Returns the line written by state_write() for CUR (to be freed with
+ *  PDDL_FREE()) */
+static char *stateStr(pddl_search_backend_t *be, pddl_err_t *err)
+{
+    FILE *f = tmpfile();
+    assert(f != NULL);
+    int ret = BE_STATE_WRITE(be, f, err);
+    assert(ret == 0);
+    long size = ftell(f);
+    assert(size >= 0);
+    rewind(f);
+    char *buf = PDDL_ALLOC_ARR(char, size + 1);
+    size_t rd = fread(buf, 1, size, f);
+    assert(rd == (size_t)size);
+    buf[size] = '\0';
+    fclose(f);
+    return buf;
+}
+
+/** Asserts that trans_g(PARENT, OP_ID) succeeds with the g-value G */
+static void transG(pddl_search_backend_t *be,
+                   const pddl_search_space_node_t *parent,
+                   int op_id,
+                   const pddl_num_t *g,
+                   pddl_err_t *err)
+{
+    pddl_num_t tg;
+    int ret = BE_TRANS_G(be, parent, op_id, &tg, err);
+    assert(ret == 0);
+    assert(pddlNumExactEq(&tg, g));
+}
+
+/** Asserts that trans_insert_state(PARENT, OP_ID) succeeds with the ID ID,
+ *  IS_NEW and the g-value G */
+static void transInsert(pddl_search_backend_t *be,
+                        const pddl_search_space_node_t *parent,
+                        int op_id,
+                        pddl_state_id_t id,
+                        pddl_bool_t is_new,
+                        const pddl_num_t *g,
+                        pddl_err_t *err)
+{
+    pddl_state_id_t tid;
+    pddl_bool_t tnew;
+    pddl_num_t tg;
+    int ret = BE_TRANS_INSERT_STATE(be, parent, op_id, &tid, &tg, &tnew, err);
+    assert(ret == 0);
+    assert(tid == id);
+    assert(tnew == is_new);
+    assert(pddlNumExactEq(&tg, g));
+}
+
+/** Loads the state ID with the g-value G and asserts it is written as
+ *  EXPECTED */
+static void loadWrite(pddl_search_backend_t *be,
+                      pddl_state_id_t id,
+                      int g,
+                      const char *expected,
+                      pddl_err_t *err)
+{
+    load(be, id, g, err);
+    assertStateWrite(be, expected, err);
+}
+
+/*
+ * trans_g and trans_insert_state of the FDR backend on the tiny task, with
+ * the tree pool with incremental inserts and with the array pool:
+ * trans_insert_state of the transitions of the initial state gives the
+ * same IDs, IS_NEW and g-values as the iteration over the successors on
+ * another backend; trans_g gives the same g-value and stores nothing; a
+ * repeated trans_insert_state finds the stored state; the g-values follow
+ * the g-value of the parent node; both operations called in the middle of
+ * an iteration change neither the iteration, SUCC nor CUR; load_state
+ * gives the right states also when they are kept in the buffers of the
+ * transitions (the stored successor, its use as the next parent).
+ */
+TEST_ONCE(search_backend_fdr_trans)
+{
+    for (int variant = 0; variant < 2; ++variant){
+        pddl_err_t err;
+        pddlErrInit(&err);
+        pddl_fdr_t fdr;
+        tinyTaskInit(&fdr);
+        pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &fdr;
+        if (variant == 0){
+            cfg.fdr.state_pool.type = PDDL_FDR_STATE_POOL_TREE;
+            cfg.fdr.state_pool_incremental_insert = pddl_true;
+        }else{
+            cfg.fdr.state_pool.type = PDDL_FDR_STATE_POOL_ARRAY;
+            cfg.fdr.state_pool_incremental_insert = pddl_false;
+        }
+        pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
+        assert(be != NULL);
+        pddl_search_backend_t *ref = pddlSearchBackendNew(&cfg, &err);
+        assert(ref != NULL);
+        int ret;
+
+        pddl_state_id_t id;
+        pddl_bool_t is_new, is_dead_end;
+        pddl_num_t g;
+        ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
+        assert(ret == 0 && id == 0 && is_new);
+        ret = BE_INSERT_INIT(ref, &id, &g, &is_new, &is_dead_end, &err);
+        assert(ret == 0 && id == 0 && is_new);
+        pddl_search_space_node_t init = node(0, 0);
+
+        // The successors of the initial state via the iteration on the
+        // reference backend
+        load(ref, 0, 0, &err);
+        ret = BE_EXPAND(ref, &err);
+        assert(ret == 1);
+        int ref_op[2];
+        pddl_num_t ref_g[2];
+        pddl_state_id_t ref_id[2];
+        pddl_bool_t ref_new[2];
+        for (int i = 0; i < 2; ++i){
+            ret = BE_SUCC_NEXT(ref, &err);
+            assert(ret == 0);
+            ret = BE_SUCC_OP_ID(ref, ref_op + i, &err);
+            assert(ret == 0);
+            ret = BE_SUCC_G(ref, ref_g + i, &err);
+            assert(ret == 0);
+            ret = BE_SUCC_INSERT(ref, ref_id + i, ref_new + i, &err);
+            assert(ret == 0);
+        }
+        noNext(ref, &err);
+
+        // The same via the transitions: trans_g first (it stores nothing,
+        // so the state is still new), then trans_insert_state twice
+        for (int i = 0; i < 2; ++i){
+            transG(be, &init, ref_op[i], ref_g + i, &err);
+            transG(be, &init, ref_op[i], ref_g + i, &err);
+            transInsert(be, &init, ref_op[i], ref_id[i], ref_new[i],
+                        ref_g + i, &err);
+            assert(ref_new[i]);
+            transInsert(be, &init, ref_op[i], ref_id[i], pddl_false,
+                        ref_g + i, &err);
+        }
+        // (1, 0) via x01 is 1, (0, 1) via y01 is 2
+        assert(ref_op[0] == 0 && ref_id[0] == 1);
+        assert(ref_op[1] == 2 && ref_id[1] == 2);
+
+        // The g-value follows the g-value of the parent node
+        pddl_search_space_node_t init10 = node(0, 10);
+        pddl_num_t g11, g12;
+        pddlNumSetInt(&g11, 11);
+        pddlNumSetInt(&g12, 12);
+        transG(be, &init10, 0, &g11, &err);
+        transG(be, &init10, 2, &g12, &err);
+        transInsert(be, &init10, 0, 1, pddl_false, &g11, &err);
+
+        // The state just stored and other states load correctly
+        loadWrite(be, 2, 2, "0 1", &err);
+        loadWrite(be, 1, 1, "1 0", &err);
+        loadWrite(be, 0, 0, "0 0", &err);
+
+        // In the middle of an iteration over the successors of (1, 0)
+        load(be, 1, 1, &err);
+        ret = BE_EXPAND(be, &err);
+        assert(ret == 1);
+        next(be, 1, 2, &err);
+        load(be, 0, 0, &err);
+        // (1, 0) --y01--> (1, 1), a new state 3, then (1, 1) --x12-->
+        // (2, 1), a new state 4, with (1, 1) as the parent reused from the
+        // last stored successor
+        pddl_search_space_node_t s1 = node(1, 1);
+        pddl_num_t g3, g4;
+        pddlNumSetInt(&g3, 3);
+        pddlNumSetInt(&g4, 4);
+        transG(be, &s1, 2, &g3, &err);
+        transInsert(be, &s1, 2, 3, pddl_true, &g3, &err);
+        pddl_search_space_node_t s3 = node(3, 3);
+        transG(be, &s3, 1, &g4, &err);
+        transInsert(be, &s3, 1, 4, pddl_true, &g4, &err);
+        // From (0, 1) again (unpacked), x01 gives (1, 1) = 3
+        pddl_search_space_node_t s2 = node(2, 2);
+        transInsert(be, &s2, 0, 3, pddl_false, &g3, &err);
+        // CUR is not changed
+        assertStateWrite(be, "0 0", &err);
+        // SUCC is not changed: (2, 0) via x12, a new state 5
+        int op;
+        ret = BE_SUCC_OP_ID(be, &op, &err);
+        assert(ret == 0 && op == 1);
+        ret = BE_SUCC_G(be, &g, &err);
+        assert(ret == 0);
+        assertInt(&g, 2);
+        insert(be, 5, pddl_true, &err);
+        // The rest of the iteration: (1, 1) via y01, the state 3
+        next(be, 2, 3, &err);
+        insert(be, 3, pddl_false, &err);
+        noNext(be, &err);
+
+        // All states load correctly, starting with the last stored by
+        // trans_insert_state and its parent
+        loadWrite(be, 3, 3, "1 1", &err);
+        loadWrite(be, 4, 4, "2 1", &err);
+        loadWrite(be, 2, 2, "0 1", &err);
+        loadWrite(be, 5, 2, "2 0", &err);
+        loadWrite(be, 1, 1, "1 0", &err);
+        loadWrite(be, 0, 0, "0 0", &err);
+        loadWrite(be, 4, 4, "2 1", &err);
+        // The goal test works on a state loaded from the buffers
+        pddl_bool_t is_goal;
+        ret = BE_STATE_IS_GOAL(be, &is_goal, &err);
+        assert(ret == 0 && is_goal);
+
+        BE_DEL(be);
+        BE_DEL(ref);
+        pddlFDRFree(&fdr);
+    }
+}
+
+
 /** Returns a node snapshot of the state ID with the g-value G */
 static pddl_search_space_node_t nodeNum(pddl_state_id_t id,
                                         const pddl_num_t *g)
@@ -579,4 +793,269 @@ TEST(search_backend_pddl_contract, lifted_search)
     if (g != NULL)
         PDDL_FREE(g);
     BE_DEL(be);
+}
+
+/** Successors of a state collected by iterating over them */
+struct succs {
+    /** Number of successors */
+    int size;
+    /** Operator IDs */
+    int *op;
+    /** g-values */
+    pddl_num_t *g;
+    /** State IDs (if inserted) */
+    pddl_state_id_t *id;
+    /** IS_NEW of the inserts (if inserted) */
+    pddl_bool_t *is_new;
+};
+typedef struct succs succs_t;
+
+static void succsFree(succs_t *s)
+{
+    if (s->op != NULL)
+        PDDL_FREE(s->op);
+    if (s->g != NULL)
+        PDDL_FREE(s->g);
+    if (s->id != NULL)
+        PDDL_FREE(s->id);
+    if (s->is_new != NULL)
+        PDDL_FREE(s->is_new);
+}
+
+/** Loads PARENT, expands it and collects its successors into S, inserting
+ *  them if INSERT is true. Returns 0 on success, -1 if the iteration
+ *  failed (the error is cleared). */
+static int succsCollect(pddl_search_backend_t *be,
+                        const pddl_search_space_node_t *parent,
+                        pddl_bool_t insert,
+                        succs_t *s,
+                        pddl_err_t *err)
+{
+    memset(s, 0, sizeof(*s));
+    int ret = BE_LOAD_STATE(be, parent, err);
+    assert(ret == 0);
+    ret = BE_EXPAND(be, err);
+    assert(ret == 0 || ret == 1);
+    int alloc = 0;
+    while ((ret = BE_SUCC_NEXT(be, err)) == 0){
+        if (s->size == alloc){
+            alloc = (alloc == 0 ? 16 : 2 * alloc);
+            s->op = PDDL_REALLOC_ARR(s->op, int, alloc);
+            s->g = PDDL_REALLOC_ARR(s->g, pddl_num_t, alloc);
+            s->id = PDDL_REALLOC_ARR(s->id, pddl_state_id_t, alloc);
+            s->is_new = PDDL_REALLOC_ARR(s->is_new, pddl_bool_t, alloc);
+        }
+        int i = s->size++;
+        ret = BE_SUCC_OP_ID(be, s->op + i, err);
+        assert(ret == 0);
+        ret = BE_SUCC_G(be, s->g + i, err);
+        assert(ret == 0);
+        s->id[i] = PDDL_NO_STATE_ID;
+        s->is_new[i] = pddl_false;
+        if (insert){
+            ret = BE_SUCC_INSERT(be, s->id + i, s->is_new + i, err);
+            assert(ret == 0);
+        }
+    }
+    if (ret < 0){
+        pddlErrClear(err);
+        return -1;
+    }
+    assert(ret == 1);
+    return 0;
+}
+
+/** Asserts that the state ID loaded on both backends is written the same */
+static void assertSameState(pddl_search_backend_t *be,
+                            pddl_search_backend_t *ref,
+                            pddl_state_id_t id,
+                            pddl_err_t *err)
+{
+    pddl_num_t zero;
+    pddlNumSetInt(&zero, 0);
+    pddl_search_space_node_t n = nodeNum(id, &zero);
+    int ret = BE_LOAD_STATE(be, &n, err);
+    assert(ret == 0);
+    ret = BE_LOAD_STATE(ref, &n, err);
+    assert(ret == 0);
+    char *s1 = stateStr(be, err);
+    char *s2 = stateStr(ref, err);
+    assert(strcmp(s1, s2) == 0);
+    PDDL_FREE(s1);
+    PDDL_FREE(s2);
+}
+
+/*
+ * trans_g and trans_insert_state of the PDDL backend on the task (without
+ * a heuristic): for the transitions of the initial state (with the
+ * operator IDs of the backend itself), trans_insert_state gives the same
+ * IDs, IS_NEW and g-values as the iteration over the successors with
+ * succ_insert on another backend, and the stored states are the same;
+ * trans_g gives the same g-value and stores nothing; a repeated
+ * trans_insert_state finds the stored state; with a parent node with a
+ * higher g-value, trans_g gives what succ_g gives after load_state of that
+ * node and expand; both operations called in the middle of an iteration
+ * change neither the iteration, SUCC nor CUR, and the successor stored
+ * then is the same as on the other backend.
+ */
+TEST(search_backend_pddl_trans, lifted_search)
+{
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
+    if (be == NULL){
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        return;
+    }
+    pddl_search_backend_t *ref = pddlSearchBackendNew(&cfg, &C.err);
+    assert(ref != NULL);
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    pddl_num_t g_init;
+    int ret = BE_INSERT_INIT(be, &id, &g_init, &is_new, &is_dead_end,
+                             &C.err);
+    assert(ret == 0 && id == 0 && is_new);
+    ret = BE_INSERT_INIT(ref, &id, &g_init, &is_new, &is_dead_end, &C.err);
+    assert(ret == 0 && id == 0 && is_new);
+    if (is_dead_end){
+        BE_DEL(be);
+        BE_DEL(ref);
+        return;
+    }
+    pddl_search_space_node_t init = nodeNum(0, &g_init);
+
+    // The operator IDs are the backend's own: they come from its own
+    // iteration, which stores nothing
+    succs_t sb, sr;
+    ret = succsCollect(be, &init, pddl_false, &sb, &C.err);
+    if (ret != 0){
+        succsFree(&sb);
+        BE_DEL(be);
+        BE_DEL(ref);
+        return;
+    }
+    ret = succsCollect(ref, &init, pddl_true, &sr, &C.err);
+    assert(ret == 0);
+    assert(sb.size == sr.size);
+
+    for (int i = 0; i < sb.size; ++i){
+        assert(pddlNumExactEq(sb.g + i, sr.g + i));
+        transG(be, &init, sb.op[i], sr.g + i, &C.err);
+        transG(be, &init, sb.op[i], sr.g + i, &C.err);
+        transInsert(be, &init, sb.op[i], sr.id[i], sr.is_new[i], sr.g + i,
+                    &C.err);
+        transInsert(be, &init, sb.op[i], sr.id[i], pddl_false, sr.g + i,
+                    &C.err);
+        // The state just stored, and another one after it
+        assertSameState(be, ref, sr.id[i], &C.err);
+        assertSameState(be, ref, 0, &C.err);
+        assertSameState(be, ref, sr.id[i], &C.err);
+    }
+
+    if (sb.size > 0){
+        // A parent node with a higher g-value: the same as succ_g after
+        // load_state of that node and expand (if that iteration succeeds,
+        // e.g., the metric may be required to be non-decreasing)
+        pddl_num_t g_hi, five;
+        pddlNumSetInt(&five, 5);
+        pddlNumAddSatTo(&g_hi, &g_init, &five);
+        pddl_search_space_node_t init_hi = nodeNum(0, &g_hi);
+        succs_t shi;
+        if (succsCollect(ref, &init_hi, pddl_false, &shi, &C.err) == 0){
+            assert(shi.size == sb.size);
+            for (int i = 0; i < sb.size; ++i)
+                transG(be, &init_hi, sb.op[i], shi.g + i, &C.err);
+        }
+        succsFree(&shi);
+
+        // The operator IDs of the transitions of the first successor S
+        pddl_search_space_node_t s = nodeNum(sr.id[0], sr.g + 0);
+        succs_t ss;
+        int ss_ret = succsCollect(be, &s, pddl_false, &ss, &C.err);
+
+        // In the middle of an iteration over the successors of the
+        // initial state
+        ret = BE_LOAD_STATE(be, &init, &C.err);
+        assert(ret == 0);
+        ret = BE_EXPAND(be, &C.err);
+        assert(ret == 1);
+        ret = BE_SUCC_NEXT(be, &C.err);
+        assert(ret == 0);
+        char *cur = stateStr(be, &C.err);
+
+        pddl_state_id_t sid = PDDL_NO_STATE_ID;
+        pddl_bool_t snew = pddl_false;
+        int k = 0;
+        if (ss_ret == 0 && ss.size > 0){
+            k = ss.size - 1;
+            pddl_num_t sg;
+            ret = BE_TRANS_G(be, &s, ss.op[k], &sg, &C.err);
+            assert(ret == 0);
+            assert(pddlNumExactEq(&sg, ss.g + k));
+            pddl_num_t sg2;
+            ret = BE_TRANS_INSERT_STATE(be, &s, ss.op[k], &sid, &sg2, &snew,
+                                        &C.err);
+            assert(ret == 0);
+            assert(pddlNumExactEq(&sg2, ss.g + k));
+        }
+        transInsert(be, &init, sb.op[0], sr.id[0], pddl_false, sr.g + 0,
+                    &C.err);
+
+        // CUR and the iteration are not changed
+        char *cur2 = stateStr(be, &C.err);
+        assert(strcmp(cur, cur2) == 0);
+        PDDL_FREE(cur);
+        PDDL_FREE(cur2);
+        for (int i = 0; i < sb.size; ++i){
+            if (i > 0){
+                ret = BE_SUCC_NEXT(be, &C.err);
+                assert(ret == 0);
+            }
+            int op;
+            ret = BE_SUCC_OP_ID(be, &op, &C.err);
+            assert(ret == 0 && op == sb.op[i]);
+            pddl_num_t gi;
+            ret = BE_SUCC_G(be, &gi, &C.err);
+            assert(ret == 0 && pddlNumExactEq(&gi, sr.g + i));
+            pddl_state_id_t iid;
+            ret = BE_SUCC_INSERT(be, &iid, &is_new, &C.err);
+            assert(ret == 0 && iid == sr.id[i] && !is_new);
+        }
+        ret = BE_SUCC_NEXT(be, &C.err);
+        assert(ret == 1);
+
+        // The successor stored from S: the other backend stores the same
+        // successor (the k-th one, as both backends generate the
+        // successors in the same order) from the same stored states, so it
+        // gets the same ID and IS_NEW, and it is the same state
+        if (ss_ret == 0 && ss.size > 0){
+            ret = BE_LOAD_STATE(ref, &s, &C.err);
+            assert(ret == 0);
+            ret = BE_EXPAND(ref, &C.err);
+            assert(ret == 1);
+            for (int i = 0; i <= k; ++i){
+                ret = BE_SUCC_NEXT(ref, &C.err);
+                assert(ret == 0);
+            }
+            pddl_num_t rg;
+            ret = BE_SUCC_G(ref, &rg, &C.err);
+            assert(ret == 0 && pddlNumExactEq(&rg, ss.g + k));
+            pddl_state_id_t rid;
+            pddl_bool_t rnew;
+            ret = BE_SUCC_INSERT(ref, &rid, &rnew, &C.err);
+            assert(ret == 0);
+            assert(rid == sid && rnew == snew);
+            assertSameState(be, ref, sid, &C.err);
+            assertSameState(be, ref, s.id, &C.err);
+            assertSameState(be, ref, sid, &C.err);
+        }
+        succsFree(&ss);
+    }
+
+    succsFree(&sb);
+    succsFree(&sr);
+    BE_DEL(be);
+    BE_DEL(ref);
 }
