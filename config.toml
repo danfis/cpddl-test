@@ -94,6 +94,7 @@ needs_static_action_costs = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_bound_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
@@ -102,7 +103,9 @@ needs_static_action_costs = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [task-set]
@@ -195,7 +198,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_blind",
     "search_blind_pool_tree",
@@ -242,7 +247,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_blind",
     "search_blind_pool_tree",
@@ -342,6 +349,7 @@ disable = [
     "search_anytime_astar_lmc",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
     "search_astar_lmc_pool_tree",
@@ -379,14 +387,18 @@ name = "ipc-2011/seq-opt/openstacks/p01"
 disable = [
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_gbfs_hadd_dl",
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "lifted_search_unit_cost",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
 ]
 
@@ -502,7 +514,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_blind",
     "search_blind_pool_tree",
     "search_blind_pool_tree_or_ffd_array",
@@ -521,7 +535,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -576,7 +592,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_blind",
     "search_blind_pool_tree",
@@ -600,7 +618,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -629,7 +649,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_blind",
     "search_blind_pool_tree",
@@ -715,7 +737,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -756,24 +780,34 @@ name = "ipc-2008/seq-opt/openstacks/p10"
 disable = [
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_gbfs_hadd_dl",
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "lifted_search_unit_cost",
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_gbfs_add",
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
+    "lifted_search_astar_hmax_tb_dl",
 ]
 
 [[tasks]]
@@ -854,7 +888,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "search_astar_lmc_packer_ilp",
     "search_astar_lmc_packer_eff_affinity",
     "search_wastar_ff",
@@ -862,6 +899,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_wastar_saturated_weight",
 ]
@@ -935,7 +973,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
     "search_astar_lmc_pool_tree",
@@ -945,7 +985,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
     "search_astar_lmc_packer_ilp",
@@ -953,6 +996,7 @@ disable = [
     "search_wastar_ff",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
@@ -972,7 +1016,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -988,7 +1034,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
     "search_wastar_ff",
@@ -996,6 +1045,7 @@ disable = [
     "search_astar_lmc_packer_eff_affinity",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
@@ -1014,7 +1064,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_blind",
     "search_blind_pool_tree",
@@ -1191,12 +1243,17 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_gbfs_add",
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_gbfs_I_gc",
     "symbolic_search_bw_gbfs_I_gc_anyplan",
@@ -1206,9 +1263,15 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_gbfs_upper_bound",
+    "search_astar_lmc_packer_eff_affinity",
+    "search_astar_lmc_pool_tree",
+    "search_astar_lmc_pool_tree_incremental",
+    "search_astar_lmc_pool_tree_or_ffd_array",
+    "search_astar_upper_bound_f_stop",
 ]
 
 [[tasks]]
@@ -1301,7 +1364,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -1312,7 +1377,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
     "search_wastar_ff",
@@ -1322,6 +1390,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
@@ -1457,7 +1526,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -1508,19 +1579,28 @@ name = "ipc-2018/seq-opt/data-network/p01"
 disable = [
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_gbfs_hadd_dl",
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "symbolic_search_bw_astar_I",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
 ]
 
 [[tasks]]
@@ -1646,6 +1726,7 @@ disable = [
     "lifted_search",
     "lifted_search_unit_cost",
     "search_astar_upper_bound",
+    "search_astar_upper_bound_f_stop",
 ]
 
 [[tasks]]
@@ -1687,6 +1768,7 @@ disable = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_bound_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
@@ -1697,7 +1779,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "strips",
     "strips_ce",
     "strips_ground_prune",
@@ -1738,7 +1822,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "lmg_compile_in",
     "strips",
     "strips_ce",
@@ -1762,6 +1848,7 @@ disable = [
     "lifted_blind_search_unit_cost_sql",
     "search_blind_pool_tree_or_ffd_array",
     "search_blind_pool_tree_or_ffd_array_incremental",
+    "lifted_search_astar_hmax_tb_dl",
 ]
 
 [[tasks]]
@@ -1832,7 +1919,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "search_astar_hmax",
     "search_astar_lmc",
@@ -1847,6 +1936,8 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_add",
     "search_lazy_add",
+    "search_trans_lazy_ff_tb_add",
+    "search_trans_lazy_add",
     "symbolic_search",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
@@ -1857,6 +1948,7 @@ disable = [
     "search_gbfs_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
 ]
 
 [[tasks]]
@@ -1878,6 +1970,7 @@ disable = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_bound_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
@@ -1888,13 +1981,17 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "search_anytime_astar_lmc",
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -1910,7 +2007,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "symbolic_search",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
@@ -1921,6 +2021,7 @@ disable = [
     "search_astar_lmc_packer_eff_affinity",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
@@ -1955,7 +2056,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pddl_compile_away_cond_eff",
     "prune_strips",
     "strips",
@@ -1993,7 +2096,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "search_astar_hmax",
     "search_astar_lmc",
@@ -2010,7 +2115,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "symbolic_search",
     "h2_heur_dyn_prog_init_state",
     "prune_strips_h3fw",
@@ -2019,6 +2127,7 @@ disable = [
     "search_astar_lmc_packer_eff_affinity",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
 ]
 
@@ -2036,6 +2145,7 @@ disable = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_bound_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
@@ -2046,7 +2156,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "search_astar_hmax",
     "search_astar_lmc",
@@ -2063,7 +2175,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "strips_ce",
     "strips_ground_prune",
     "strips_ground_unit_cost",
@@ -2094,7 +2209,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "pot_mg_strips_init",
     "search_astar_hmax",
@@ -2112,7 +2229,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "strips",
     "strips_ce",
     "strips_conj",
@@ -2173,6 +2293,7 @@ disable = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
     "lifted_search_astar_hmax_sql",
@@ -2183,7 +2304,9 @@ disable = [
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -2198,10 +2321,13 @@ disable = [
     "search_astar_lmc_packer_eff_affinity",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
     "search_gbfs_upper_bound",
+    "lifted_search_astar_hmax_bound_dl",
+    "search_trans_lazy_ff_tb_add",
 ]
 
 [[tasks]]
@@ -2223,6 +2349,7 @@ disable = [
     "lifted_search_anytime_astar_hmax_dl",
     "lifted_search_anytime_gbfs_hff_add_dl",
     "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
     "lifted_search_astar_hmax_bound_dl",
     "lifted_search_astar_hmax_dl",
     "lifted_search_astar_hmax_tb_dl",
@@ -2233,13 +2360,17 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
     "pot_conj",
     "search_anytime_astar_lmc",
     "search_anytime_gbfs_ff",
     "search_anytime_gbfs_ff_reopen",
     "search_anytime_lazy_ff",
+    "search_anytime_trans_lazy_ff",
     "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_lazy_ff_reopen",
     "search_astar_hmax",
     "search_astar_lmc",
     "search_astar_lmc_succ_gen_tree_order",
@@ -2253,6 +2384,8 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_add",
     "search_lazy_add",
+    "search_trans_lazy_ff_tb_add",
+    "search_trans_lazy_add",
     "symbolic_search",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
@@ -2262,6 +2395,7 @@ disable = [
     "search_astar_lmc_packer_ilp",
     "search_astar_lmc_packer_eff_affinity",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_astar_upper_bound",
     "search_astar_upper_bound_f_stop",
     "search_gbfs_ff_reopen",
@@ -2276,6 +2410,7 @@ disable = [
     "lifted_search_astar_hmax_sql",
     "lifted_search_astar_unit_cost_hmax_sql",
     "symbolic_search",
+    "lifted_search_astar_hmax_tb_dl",
 ]
 
 [[tasks]]
@@ -2332,7 +2467,10 @@ disable = [
     "search_gbfs_ff",
     "search_gbfs_ff_succ_gen_tree_order",
     "search_lazy_add",
+    "search_trans_lazy_add",
     "search_lazy_ff",
+    "search_trans_lazy_ff",
+    "search_trans_lazy_ff_tb_add",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_gbfs_I_gc",
     "symbolic_search_bw_gbfs_I_gc_anyplan",
@@ -2345,6 +2483,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_gbfs_ff_reopen",
     "search_lazy_ff_reopen",
+    "search_trans_lazy_ff_reopen",
     "search_gbfs_saturated_cost",
     "search_blind_pool_tree",
     "search_blind_pool_tree_incremental",
@@ -2594,7 +2733,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2610,7 +2751,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2629,7 +2772,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2674,7 +2819,10 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
+    "lifted_search_astar_hmax_tb_dl",
 ]
 
 [[tasks]]
@@ -2690,7 +2838,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2706,7 +2856,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2725,7 +2877,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2744,7 +2898,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2763,7 +2919,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2773,6 +2931,8 @@ disable = [
     "lifted_blind_search_dl",
     "search_backend_pddl_contract",
     "lifted_blind_search_enforce_metric_dl",
+    "lifted_search_trans_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2788,7 +2948,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2807,7 +2969,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2823,7 +2987,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2839,7 +3005,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2869,7 +3037,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2885,7 +3055,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2904,7 +3076,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2920,7 +3094,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2936,7 +3112,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2952,7 +3130,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2968,7 +3148,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -2984,7 +3166,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3000,6 +3184,8 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hadd_dl",
 ]
 
 [[tasks]]
@@ -3015,7 +3201,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3075,7 +3263,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3092,7 +3282,10 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
+    "lifted_search_astar_hmax_tb_dl",
 ]
 
 [[tasks]]
@@ -3108,7 +3301,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3124,7 +3319,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3143,7 +3340,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3175,7 +3374,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3191,7 +3392,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3210,7 +3413,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3229,7 +3434,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3245,7 +3452,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3261,7 +3470,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3316,7 +3527,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3332,7 +3545,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3348,7 +3563,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3364,7 +3581,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3380,7 +3599,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3391,7 +3612,9 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 
 [[tasks]]
@@ -3407,6 +3630,8 @@ disable = [
     "lifted_search_gbfs_hff_add_dl",
     "lifted_search_gbfs_hff_max_dl",
     "lifted_search_lazy_hadd_dl",
+    "lifted_search_trans_lazy_hadd_dl",
     "lifted_search_lazy_hff_add_dl",
+    "lifted_search_trans_lazy_hff_add_dl",
 ]
 

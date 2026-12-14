@@ -75,6 +75,7 @@ TESTS += fdr_state_packer
 TESTS += fdr_state_pool
 TESTS += search_space
 TESTS += search
+TESTS += search_trans
 TESTS += search_backend
 TESTS += plan
 TESTS += gaifman

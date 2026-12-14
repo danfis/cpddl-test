@@ -1344,3 +1344,137 @@ TEST_ONCE(search_dump_tiny_lazy)
     // successor (2, 2) is already stored with a lower g-value)
     searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 1, ops);
 }
+
+/*
+ * Transition-based lazy GBFS on the tiny task whose initial state is a goal
+ * state: the init step reports the goal without expanding the initial
+ * state (a goal state is never expanded), the plan is empty, and the next
+ * step finds the open list empty.
+ */
+TEST_ONCE(search_trans_init_goal_tiny)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    tinySetPartState(&fdr.goal, (int[]){ 0, 0, 1, 0, TINY_END });
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.alg = PDDL_SEARCH_TRANS_LAZY;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.expanded == 0);
+    assert(stat.generated == 1 && stat.closed == 1 && stat.open == 0);
+
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(planCost(&plan) == 0);
+    assert(pddlIVecSize(&plan.op) == 0);
+    pddlPlanOpIDsFree(&plan);
+
+    ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_EXHAUSTED);
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 1 && stat.expanded == 0);
+    pddlSearchDel(search);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchWriteStateSpace() writes the expected state space of
+ * transition-based lazy GBFS with goal-count on the tiny task after the
+ * init step, after two steps, at the found goal, and at the end: a state
+ * is stored only when its transition is popped, and every stored state is
+ * closed.
+ * The search continues after each dump; after the goal, it stores one
+ * more state, drops two transitions as duplicates, and is exhausted.
+ */
+TEST_ONCE(search_dump_tiny_trans_lazy)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_heur_t *heur = pddlHeurGoalCount(&fdr, NULL, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.alg = PDDL_SEARCH_TRANS_LAZY;
+    cfg.fdr.heur = heur;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    // The transitions [0, x01] and [0, y01] are pushed with h(0) = 2, but
+    // nothing more is stored
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    assertDump(search, ";; states: 1\n"
+                       "0 -1 0 closed 0 0\n");
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.open == 2 && stat.expanded == 1 && stat.evaluated == 1);
+
+    // [0, x01] stores (1, 0) (h = 2), [0, y01] stores (0, 1) (h = 1)
+    for (int i = 0; i < 2; ++i){
+        ret = pddlSearchStep(search, &C.err);
+        assert(ret == PDDL_SEARCH_CONT);
+    }
+    assertDump(search, ";; states: 3\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 closed 1 0\n"
+                       "2 0 2 closed 0 1\n");
+
+    // [2, x01] stores (1, 1) (h = 1), [3, x12] stores the goal (2, 1),
+    // which is neither evaluated nor expanded
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    const char *dump_found = ";; states: 5\n"
+                             "0 -1 0 closed 0 0\n"
+                             "1 0 1 closed 1 0\n"
+                             "2 0 2 closed 0 1\n"
+                             "3 2 3 closed 1 1\n"
+                             "4 3 4 closed 2 1\n";
+    assertDump(search, dump_found);
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 4 && stat.expanded == 4 && stat.evaluated == 4);
+    assert(stat.dropped_duplicates == 0 && stat.reopen == 0);
+
+    // y01, x01, x12 via the states 0, 2, 3, 4
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(planCost(&plan) == 4);
+    assert(pddlIVecSize(&plan.op) == 3);
+    assert(pddlIVecGet(&plan.op, 0) == 2);
+    assert(pddlIVecGet(&plan.op, 1) == 0);
+    assert(pddlIVecGet(&plan.op, 2) == 1);
+    pddlPlanOpIDsFree(&plan);
+
+    // [1, x12] stores (2, 0) (h = 1); [5, y01] reaches the goal (2, 1)
+    // with g = 4 and [1, y01] reaches (1, 1) with g = 3, so both are
+    // dropped as duplicates; then the open list is empty
+    ret = pddlSearchStep(search, &C.err);
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_EXHAUSTED);
+    assertDump(search, ";; states: 6\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 closed 1 0\n"
+                       "2 0 2 closed 0 1\n"
+                       "3 2 3 closed 1 1\n"
+                       "4 3 4 closed 2 1\n"
+                       "5 1 2 closed 2 0\n");
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 8 && stat.generated == 6 && stat.closed == 6);
+    assert(stat.expanded == 5 && stat.evaluated == 5);
+    assert(stat.dropped_duplicates == 2 && stat.reopen == 0);
+    assert(stat.open == 0);
+
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}

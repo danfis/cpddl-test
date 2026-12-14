@@ -191,6 +191,35 @@ static void extractValidPlan(pddl_search_t *search, pddl_plan_op_names_t *plan)
     assert(val == 0);
 }
 
+/* Asserts the identities of the statistics STAT of the lifted search on
+ * transitions ALG that ended with STATUS with no upper bound on the plan
+ * cost (see checkTransStat() in search_trans.c) */
+static void checkLiftedTransStat(const pddl_search_stat_t *stat,
+                                 pddl_search_status_t status,
+                                 pddl_search_alg_t alg)
+{
+    assert(stat->closed == stat->generated);
+    assert(stat->pruned_by_upper_bound == 0);
+    size_t popped = stat->generated - 1 + stat->reopen
+                        + stat->dropped_duplicates;
+    if (stat->steps == 0){
+        assert(stat->generated == 1);
+    }else if (status == PDDL_SEARCH_FOUND){
+        assert(stat->steps == popped);
+    }else if (status == PDDL_SEARCH_EXHAUSTED){
+        assert(stat->open == 0);
+        assert(stat->steps == popped + 1);
+    }
+    if (alg == PDDL_SEARCH_TRANS_LAZY)
+        assert(stat->evaluated <= stat->generated + stat->reopen);
+}
+
+/* Returns true if ALG is a transition-based search */
+static pddl_bool_t isTransAlg(pddl_search_alg_t alg)
+{
+    return alg == PDDL_SEARCH_TRANS_LAZY;
+}
+
 static void _lifted_search(pddl_lifted_heur_t *heur,
                            pddl_search_alg_t search_alg,
                            pddl_lifted_app_action_backend_t app_action,
@@ -222,11 +251,19 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
     while (st == PDDL_SEARCH_CONT)
         st = pddlSearchStep(search, &C.err);
 
-    if (st == PDDL_SEARCH_FOUND && search_alg != PDDL_SEARCH_ASTAR){
-        pddl_search_stat_t stat;
-        pddlSearchStat(search, &stat);
+    // The number of expanded states is printed only for the greedy
+    // state-based searches.
+    // Transition-based searches check the identities of their statistics
+    // instead
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    if (st == PDDL_SEARCH_FOUND
+            && (search_alg == PDDL_SEARCH_GBFS
+                    || search_alg == PDDL_SEARCH_LAZY)){
         printf("Expanded: %lu\n", (unsigned long)stat.expanded);
     }
+    if (isTransAlg(search_alg) && st != PDDL_SEARCH_ERR)
+        checkLiftedTransStat(&stat, st, search_alg);
 
     switch (st){
     case PDDL_SEARCH_FOUND: {
@@ -358,6 +395,29 @@ TEST(lifted_search_lazy_hff_add_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
                    PDDL_SEARCH_LAZY,
+                   PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
+}
+
+/*
+ * Lifted transition-based lazy GBFS with h^add finds a valid plan (not
+ * cheaper than the optimal one) iff the task is solvable, and its
+ * statistics satisfy the identities of checkLiftedTransStat().
+ */
+TEST(lifted_search_trans_lazy_hadd_dl, lifted_search_heur)
+{
+    _lifted_search(pddlLiftedHeurHAdd(&C.pddl, &C.err),
+                   PDDL_SEARCH_TRANS_LAZY,
+                   PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
+}
+
+/*
+ * Lifted transition-based lazy GBFS with FF (based on h^add): the same as
+ * lifted_search_trans_lazy_hadd_dl.
+ */
+TEST(lifted_search_trans_lazy_hff_add_dl, lifted_search_heur)
+{
+    _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
+                   PDDL_SEARCH_TRANS_LAZY,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
@@ -538,6 +598,16 @@ TEST(lifted_search_anytime_gbfs_hff_add_dl, lifted_search_heur)
 TEST(lifted_search_anytime_lazy_hff_add_dl, lifted_search_heur)
 {
     liftedAnytimeGreedy(PDDL_SEARCH_LAZY);
+}
+
+/*
+ * Anytime lifted transition-based lazy GBFS with FF: the same as
+ * lifted_search_anytime_gbfs_hff_add_dl. The goal states, which are not
+ * expanded, must not lose any plan within the bound.
+ */
+TEST(lifted_search_anytime_trans_lazy_hff_add_dl, lifted_search_heur)
+{
+    liftedAnytimeGreedy(PDDL_SEARCH_TRANS_LAZY);
 }
 
 /*
