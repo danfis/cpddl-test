@@ -639,8 +639,11 @@ static pddl_search_space_node_t nodeNum(pddl_state_id_t id,
  * iteration is interrupted by load_state, state_write and plan extraction
  * (of a valid and an invalid path, and of a path from another state than
  * the expanded one); plan extraction after the end of the iteration does
- * not affect the next iteration; and plans with operator IDs are not
- * supported. A task whose goal is not supported fails in the constructor.
+ * not affect the next iteration; plan extraction right after succ_next,
+ * before SUCC and its ground action are needed (the backend creates them
+ * only on demand), changes neither of them; and plans with operator IDs
+ * are not supported. A task whose goal is not supported fails in the
+ * constructor.
  */
 TEST(search_backend_pddl_contract, lifted_search)
 {
@@ -680,6 +683,7 @@ TEST(search_backend_pddl_contract, lifted_search)
     int r = BE_EXPAND(be, &C.err);
     assert(r == 0 || r == 1);
     PDDL_IVEC(ids);
+    PDDL_IVEC(ops);
     int size = 0, alloc = 0;
     pddl_num_t *g = NULL;
     while ((ret = BE_SUCC_NEXT(be, &C.err)) == 0){
@@ -692,6 +696,7 @@ TEST(search_backend_pddl_contract, lifted_search)
         int op_id;
         ret = BE_SUCC_OP_ID(be, &op_id, &C.err);
         assert(ret == 0 && op_id >= 0);
+        pddlIVecPush(&ops, op_id);
         pddl_bool_t is_goal1, is_goal2;
         ret = BE_SUCC_IS_GOAL(be, &is_goal1, &C.err);
         assert(ret == 0);
@@ -784,7 +789,9 @@ TEST(search_backend_pddl_contract, lifted_search)
         assert(ret == 1);
 
         // Plan extraction after the end of the iteration, and then the
-        // same full iteration again
+        // same full iteration again, with plan extraction right after
+        // succ_next() of the first successor, before anything needs SUCC
+        // or its ground action
         ret = BE_EXTRACT_PLAN_OP_NAMES(be, back, 2, &plan, &C.err);
         assert(ret == 0 || ret == -1);
         pddlErrClear(&C.err);
@@ -795,6 +802,15 @@ TEST(search_backend_pddl_contract, lifted_search)
         for (int i = 0; i < size; ++i){
             ret = BE_SUCC_NEXT(be, &C.err);
             assert(ret == 0);
+            if (i == 0){
+                ret = BE_EXTRACT_PLAN_OP_NAMES(be, path, 2, &plan, &C.err);
+                assert(ret == 0);
+                assert(plan.op_size == 1);
+            }
+            int op_id;
+            ret = BE_SUCC_OP_ID(be, &op_id, &C.err);
+            assert(ret == 0 && op_id == pddlIVecGet(&ops, i));
+            assertSuccFind(be, (pddl_state_id_t)pddlIVecGet(&ids, i), &C.err);
             ret = BE_SUCC_INSERT(be, &sid, &is_new, &C.err);
             assert(ret == 0);
             assert(sid == (pddl_state_id_t)pddlIVecGet(&ids, i));
@@ -806,6 +822,7 @@ TEST(search_backend_pddl_contract, lifted_search)
     }
 
     pddlIVecFree(&ids);
+    pddlIVecFree(&ops);
     if (g != NULL)
         PDDL_FREE(g);
     BE_DEL(be);
