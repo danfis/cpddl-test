@@ -486,14 +486,9 @@ static void initFDRWithOpCost(pddl_fdr_t *fdr, int cost)
         fdr->op.op[i]->cost = cost;
 }
 
-/*
- * Blind A* on the task with all operator costs set to INT_MAX / 2: the
- * g-values of states up to the depth 2 fit into int, deeper states have
- * saturated g-values. A* either finds a plan of length at most 2, or it
- * fails with PDDL_SEARCH_ERR (with the error set) on the first popped state
- * with a saturated f-value.
- */
-TEST(search_astar_saturated_cost, search)
+/** Runs blind A* ALG on the task with saturating costs, see
+ *  search_astar_saturated_cost */
+static void astarSaturatedCost(pddl_search_alg_t alg)
 {
     const int cost = INT_MAX / 2;
     pddl_fdr_t fdr;
@@ -501,7 +496,7 @@ TEST(search_astar_saturated_cost, search)
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &fdr;
-    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.alg = alg;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
     pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
@@ -540,17 +535,35 @@ TEST(search_astar_saturated_cost, search)
 }
 
 /*
- * Weighted A* with LM-cut and the weight INT_MAX: f = g + w * h saturates
- * for almost every state, so the search either fails with PDDL_SEARCH_ERR
- * (with the error set) and a saturated last f-value, or it ends regularly
- * (with a valid plan if found).
+ * Blind A* on the task with all operator costs set to INT_MAX / 2: the
+ * g-values of states up to the depth 2 fit into int, deeper states have
+ * saturated g-values. A* either finds a plan of length at most 2, or it
+ * fails with PDDL_SEARCH_ERR (with the error set) on the first popped state
+ * with a saturated f-value.
  */
-TEST(search_wastar_saturated_weight, search)
+TEST(search_astar_saturated_cost, search)
+{
+    astarSaturatedCost(PDDL_SEARCH_ASTAR);
+}
+
+/*
+ * Blind transition-based A* on the task with saturating costs: the same as
+ * search_astar_saturated_cost, but it fails on the first popped transition
+ * with a saturated f-value.
+ */
+TEST(search_trans_astar_saturated_cost, search)
+{
+    astarSaturatedCost(PDDL_SEARCH_TRANS_ASTAR);
+}
+
+/** Runs weighted A* ALG with the weight INT_MAX, see
+ *  search_wastar_saturated_weight */
+static void wastarSaturatedWeight(pddl_search_alg_t alg)
 {
     pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_WEIGHTED_ASTAR;
+    cfg.alg = alg;
     cfg.fdr.heur = heur;
     cfg.h_weight = INT_MAX;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
@@ -585,6 +598,26 @@ TEST(search_wastar_saturated_weight, search)
 
     pddlSearchDel(search);
     pddlHeurDel(heur);
+}
+
+/*
+ * Weighted A* with LM-cut and the weight INT_MAX: f = g + w * h saturates
+ * for almost every state, so the search either fails with PDDL_SEARCH_ERR
+ * (with the error set) and a saturated last f-value, or it ends regularly
+ * (with a valid plan if found).
+ */
+TEST(search_wastar_saturated_weight, search)
+{
+    wastarSaturatedWeight(PDDL_SEARCH_WEIGHTED_ASTAR);
+}
+
+/*
+ * Transition-based weighted A* with LM-cut and the weight INT_MAX: the
+ * same as search_wastar_saturated_weight.
+ */
+TEST(search_trans_wastar_saturated_weight, search)
+{
+    wastarSaturatedWeight(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR);
 }
 
 /*
@@ -669,16 +702,13 @@ static void assertNoPlanWithinUpperBound(const pddl_search_config_t *cfg,
     }
 }
 
-/*
- * A* with LM-cut and an upper bound on the plan cost (pruning by g-values
- * only): it finds an optimal plan if the bound is the optimal cost, and no
- * plan if the bound is the strict bound given as optimal - eps.
- */
-TEST(search_astar_upper_bound, search)
+/** Runs A* ALG with LM-cut and an upper bound on the plan cost, see
+ *  search_astar_upper_bound */
+static void astarUpperBound(pddl_search_alg_t alg)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.alg = alg;
     cfg.astar_stop_on_f_above_upper_bound = pddl_false;
 
     if (C.optimal_cost < 0){
@@ -716,6 +746,25 @@ TEST(search_astar_upper_bound, search)
             assert(stat.pruned_by_upper_bound > 0);
         break;
     }
+}
+
+/*
+ * A* with LM-cut and an upper bound on the plan cost (pruning by g-values
+ * only): it finds an optimal plan if the bound is the optimal cost, and no
+ * plan if the bound is the strict bound given as optimal - eps.
+ */
+TEST(search_astar_upper_bound, search)
+{
+    astarUpperBound(PDDL_SEARCH_ASTAR);
+}
+
+/*
+ * Transition-based A* with LM-cut and an upper bound on the plan cost: the
+ * same as search_astar_upper_bound.
+ */
+TEST(search_trans_astar_upper_bound, search)
+{
+    astarUpperBound(PDDL_SEARCH_TRANS_ASTAR);
 }
 
 /*
@@ -763,15 +812,13 @@ TEST(search_gbfs_upper_bound, search)
     }
 }
 
-/*
- * A negative upper bound on the plan cost prunes the initial state, so the
- * search terminates already in pddlSearchInitStep().
- */
-TEST(search_upper_bound_negative, search)
+/** Runs the search ALG with a negative upper bound on the plan cost, see
+ *  search_upper_bound_negative */
+static void upperBoundNegative(pddl_search_alg_t alg)
 {
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.alg = alg;
     pddlNumSetInt(&cfg.plan_cost_upper_bound, -1);
 
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
@@ -787,19 +834,36 @@ TEST(search_upper_bound_negative, search)
 }
 
 /*
- * A* with LM-cut stopping on f-values above the upper bound on the plan
- * cost: with the optimal cost as the bound, it never stops before the goal,
- * so it finds an optimal plan expanding the same states as without the
- * stop; with the strict bound optimal - eps, it finds no plan.
+ * A negative upper bound on the plan cost prunes the initial state, so the
+ * search terminates already in pddlSearchInitStep().
  */
-TEST(search_astar_upper_bound_f_stop, search)
+TEST(search_upper_bound_negative, search)
+{
+    upperBoundNegative(PDDL_SEARCH_ASTAR);
+}
+
+/*
+ * A negative upper bound on the plan cost prunes the initial state also in
+ * all transition-based searches.
+ */
+TEST(search_trans_upper_bound_negative, search)
+{
+    upperBoundNegative(PDDL_SEARCH_TRANS_LAZY);
+    upperBoundNegative(PDDL_SEARCH_TRANS_GBFS);
+    upperBoundNegative(PDDL_SEARCH_TRANS_ASTAR);
+    upperBoundNegative(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR);
+}
+
+/** Runs A* ALG with LM-cut stopping on f-values above the upper bound,
+ *  see search_astar_upper_bound_f_stop */
+static void astarUpperBoundFStop(pddl_search_alg_t alg)
 {
     if (C.optimal_cost < 0)
         return;
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.alg = alg;
     assert(cfg.astar_stop_on_f_above_upper_bound);
     pddlNumSetInt(&cfg.plan_cost_upper_bound, C.optimal_cost);
 
@@ -855,18 +919,36 @@ TEST(search_astar_upper_bound_f_stop, search)
 }
 
 /*
- * Weighted A* ignores pddl_search_config_t.astar_stop_on_f_above_upper_bound:
- * with the optimal cost as the bound, it finds an optimal plan even though
- * its f-values (g + w * h) may exceed the bound.
+ * A* with LM-cut stopping on f-values above the upper bound on the plan
+ * cost: with the optimal cost as the bound, it never stops before the goal,
+ * so it finds an optimal plan expanding the same states as without the
+ * stop; with the strict bound optimal - eps, it finds no plan.
  */
-TEST(search_wastar_upper_bound_no_f_stop, search)
+TEST(search_astar_upper_bound_f_stop, search)
+{
+    astarUpperBoundFStop(PDDL_SEARCH_ASTAR);
+}
+
+/*
+ * Transition-based A* with LM-cut stopping on f-values (of the popped
+ * transitions) above the upper bound on the plan cost: the same as
+ * search_astar_upper_bound_f_stop.
+ */
+TEST(search_trans_astar_upper_bound_f_stop, search)
+{
+    astarUpperBoundFStop(PDDL_SEARCH_TRANS_ASTAR);
+}
+
+/** Runs weighted A* ALG with the optimal cost as the upper bound, see
+ *  search_wastar_upper_bound_no_f_stop */
+static void wastarUpperBoundNoFStop(pddl_search_alg_t alg)
 {
     if (C.optimal_cost < 0)
         return;
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_WEIGHTED_ASTAR;
+    cfg.alg = alg;
     cfg.h_weight = 2;
     assert(cfg.astar_stop_on_f_above_upper_bound);
     pddlNumSetInt(&cfg.plan_cost_upper_bound, C.optimal_cost);
@@ -884,6 +966,26 @@ TEST(search_wastar_upper_bound_no_f_stop, search)
         assert(cost == C.optimal_cost);
         break;
     }
+}
+
+/*
+ * Weighted A* ignores pddl_search_config_t.astar_stop_on_f_above_upper_bound:
+ * with the optimal cost as the bound, it finds an optimal plan even though
+ * its f-values (g + w * h) may exceed the bound.
+ */
+TEST(search_wastar_upper_bound_no_f_stop, search)
+{
+    wastarUpperBoundNoFStop(PDDL_SEARCH_WEIGHTED_ASTAR);
+}
+
+/*
+ * Transition-based weighted A* ignores
+ * pddl_search_config_t.astar_stop_on_f_above_upper_bound: the same as
+ * search_wastar_upper_bound_no_f_stop.
+ */
+TEST(search_trans_wastar_upper_bound_no_f_stop, search)
+{
+    wastarUpperBoundNoFStop(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR);
 }
 
 /* Runs the search configured by CFG in the anytime mode: after every found
@@ -996,11 +1098,8 @@ TEST(search_anytime_lazy_ff_reopen, search)
     searchAnytimeGreedy(PDDL_SEARCH_LAZY, pddl_true);
 }
 
-/*
- * Anytime A* with LM-cut finds exactly one plan, which is optimal, and then
- * ends with PDDL_SEARCH_EXHAUSTED (the f-values exceed the lowered bound).
- */
-TEST(search_anytime_astar_lmc, search)
+/** Runs anytime A* ALG with LM-cut, see search_anytime_astar_lmc */
+static void anytimeAStarLMCut(pddl_search_alg_t alg)
 {
     if (C.optimal_cost < 0)
         return;
@@ -1008,7 +1107,7 @@ TEST(search_anytime_astar_lmc, search)
     pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
-    cfg.alg = PDDL_SEARCH_ASTAR;
+    cfg.alg = alg;
     cfg.fdr.heur = heur;
 
     int num_plans;
@@ -1016,6 +1115,24 @@ TEST(search_anytime_astar_lmc, search)
     assert(num_plans == 1);
     assert(cost == C.optimal_cost);
     pddlHeurDel(heur);
+}
+
+/*
+ * Anytime A* with LM-cut finds exactly one plan, which is optimal, and then
+ * ends with PDDL_SEARCH_EXHAUSTED (the f-values exceed the lowered bound).
+ */
+TEST(search_anytime_astar_lmc, search)
+{
+    anytimeAStarLMCut(PDDL_SEARCH_ASTAR);
+}
+
+/*
+ * Anytime transition-based A* with LM-cut: the same as
+ * search_anytime_astar_lmc.
+ */
+TEST(search_anytime_trans_astar_lmc, search)
+{
+    anytimeAStarLMCut(PDDL_SEARCH_TRANS_ASTAR);
 }
 
 /*
@@ -1345,20 +1462,16 @@ TEST_ONCE(search_dump_tiny_lazy)
     searchDumpTinyGreedy(PDDL_SEARCH_LAZY, dump1, dump2, 1, ops);
 }
 
-/*
- * Transition-based lazy GBFS on the tiny task whose initial state is a goal
- * state: the init step reports the goal without expanding the initial
- * state (a goal state is never expanded), the plan is empty, and the next
- * step finds the open list empty.
- */
-TEST_ONCE(search_trans_init_goal_tiny)
+/** Runs the transition-based search ALG on the tiny task whose initial
+ *  state is a goal state, see search_trans_init_goal_tiny */
+static void transInitGoalTiny(pddl_search_alg_t alg)
 {
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr, pddl_false);
     tinySetPartState(&fdr.goal, (int[]){ 0, 0, 1, 0, TINY_END });
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &fdr;
-    cfg.alg = PDDL_SEARCH_TRANS_LAZY;
+    cfg.alg = alg;
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
     assert(search != NULL);
 
@@ -1383,6 +1496,20 @@ TEST_ONCE(search_trans_init_goal_tiny)
     assert(stat.steps == 1 && stat.expanded == 0);
     pddlSearchDel(search);
     pddlFDRFree(&fdr);
+}
+
+/*
+ * All transition-based searches on the tiny task whose initial state is a
+ * goal state: the init step reports the goal without expanding the initial
+ * state (a goal state is never expanded), the plan is empty, and the next
+ * step finds the open list empty.
+ */
+TEST_ONCE(search_trans_init_goal_tiny)
+{
+    transInitGoalTiny(PDDL_SEARCH_TRANS_LAZY);
+    transInitGoalTiny(PDDL_SEARCH_TRANS_GBFS);
+    transInitGoalTiny(PDDL_SEARCH_TRANS_ASTAR);
+    transInitGoalTiny(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR);
 }
 
 /*
@@ -1471,8 +1598,200 @@ TEST_ONCE(search_dump_tiny_trans_lazy)
     pddlSearchStat(search, &stat);
     assert(stat.steps == 8 && stat.generated == 6 && stat.closed == 6);
     assert(stat.expanded == 5 && stat.evaluated == 5);
-    assert(stat.dropped_duplicates == 2 && stat.reopen == 0);
-    assert(stat.open == 0);
+    assert(stat.dropped_duplicates == 2 && stat.popped_duplicates == 2);
+    assert(stat.reopen == 0 && stat.open == 0);
+
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchWriteStateSpace() writes the expected state space of
+ * transition-based eager GBFS with goal-count on the tiny task after the
+ * init step, after two steps, at the found goal, and at the end: every
+ * successor is evaluated when its transition is pushed, but stored only
+ * when the transition is popped, and every stored state is closed.
+ * The search continues after the goal; it stores two more states, skips
+ * two successors that are already stored with the same g-values without
+ * evaluating them, and is exhausted.
+ */
+TEST_ONCE(search_dump_tiny_trans_gbfs)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_heur_t *heur = pddlHeurGoalCount(&fdr, NULL, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.alg = PDDL_SEARCH_TRANS_GBFS;
+    cfg.fdr.heur = heur;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    // [0, x01] is pushed with h(1, 0) = 2 and [0, y01] with h(0, 1) = 1,
+    // but nothing more is stored
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    assertDump(search, ";; states: 1\n"
+                       "0 -1 0 closed 0 0\n");
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.open == 2 && stat.expanded == 1 && stat.evaluated == 3);
+
+    // [0, y01] stores (0, 1) and pushes [1, x01] with h(1, 1) = 1;
+    // [1, x01] stores (1, 1) and pushes [2, x12] with h(2, 1) = 0
+    for (int i = 0; i < 2; ++i){
+        ret = pddlSearchStep(search, &C.err);
+        assert(ret == PDDL_SEARCH_CONT);
+    }
+    assertDump(search, ";; states: 3\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 2 closed 0 1\n"
+                       "2 1 3 closed 1 1\n");
+    pddlSearchStat(search, &stat);
+    assert(stat.open == 2 && stat.expanded == 3 && stat.evaluated == 5);
+
+    // [2, x12] stores the goal (2, 1), which is not expanded
+    ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 2 closed 0 1\n"
+                       "2 1 3 closed 1 1\n"
+                       "3 2 4 closed 2 1\n");
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 3 && stat.expanded == 3 && stat.evaluated == 5);
+    assert(stat.open == 1 && stat.dropped_duplicates == 0);
+
+    // y01, x01, x12 via the states 0, 1, 2, 3
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(planCost(&plan) == 4);
+    assert(pddlIVecSize(&plan.op) == 3);
+    assert(pddlIVecGet(&plan.op, 0) == 2);
+    assert(pddlIVecGet(&plan.op, 1) == 0);
+    assert(pddlIVecGet(&plan.op, 2) == 1);
+    pddlPlanOpIDsFree(&plan);
+
+    // [0, x01] stores (1, 0) and pushes [4, x12] with h(2, 0) = 1, but its
+    // successor (1, 1) via y01 is stored with the same g-value 3, so it is
+    // skipped without evaluation; [4, x12] stores (2, 0), whose successor
+    // the goal (2, 1) via y01 is stored with the same g-value 4, so it is
+    // skipped as well; then the open list is empty
+    ret = pddlSearchStep(search, &C.err);
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_EXHAUSTED);
+    assertDump(search, ";; states: 6\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 2 closed 0 1\n"
+                       "2 1 3 closed 1 1\n"
+                       "3 2 4 closed 2 1\n"
+                       "4 0 1 closed 1 0\n"
+                       "5 4 2 closed 2 0\n");
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 6 && stat.generated == 6 && stat.closed == 6);
+    assert(stat.expanded == 5 && stat.evaluated == 6);
+    assert(stat.dropped_duplicates == 2 && stat.popped_duplicates == 0);
+    assert(stat.reopen == 0 && stat.open == 0);
+
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchWriteStateSpace() writes the expected state space of blind
+ * transition-based A* on the tiny task after the init step, after two
+ * steps, at the found goal, and at the end: transitions are popped in the
+ * order of the g-values of their successors (FIFO on ties), a state is
+ * stored only when its transition is popped, and every stored state is
+ * closed. No successor is stored yet when it is generated, so nothing is
+ * skipped before the evaluation; a popped transition reaching a stored
+ * state with the same g-value is dropped as a duplicate, and nothing is
+ * re-opened.
+ */
+TEST_ONCE(search_dump_tiny_trans_astar)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_heur_t *heur = pddlHeurBlind();
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.alg = PDDL_SEARCH_TRANS_ASTAR;
+    cfg.fdr.heur = heur;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    // [0, x01] is pushed with f = 1 and [0, y01] with f = 2, but nothing
+    // more is stored
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    assertDump(search, ";; states: 1\n"
+                       "0 -1 0 closed 0 0\n");
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.open == 2 && stat.expanded == 1 && stat.evaluated == 3);
+
+    // [0, x01] stores (1, 0) and pushes [1, x12] (f = 2) and [1, y01]
+    // (f = 3); [0, y01] (f = 2, pushed before [1, x12]) stores (0, 1) and
+    // pushes [2, x01] (f = 3)
+    for (int i = 0; i < 2; ++i){
+        ret = pddlSearchStep(search, &C.err);
+        assert(ret == PDDL_SEARCH_CONT);
+    }
+    assertDump(search, ";; states: 3\n"
+                       "0 -1 0 closed 0 0\n"
+                       "1 0 1 closed 1 0\n"
+                       "2 0 2 closed 0 1\n");
+    pddlSearchStat(search, &stat);
+    assert(stat.open == 3 && stat.expanded == 3 && stat.evaluated == 6);
+
+    // [1, x12] stores (2, 0) and pushes [3, y01] (f = 4); [1, y01] stores
+    // (1, 1) and pushes [4, x12] (f = 4); [2, x01] reaches (1, 1) with the
+    // same g-value 3, so it is dropped; [3, y01] stores the goal (2, 1)
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    const char *dump_found = ";; states: 6\n"
+                             "0 -1 0 closed 0 0\n"
+                             "1 0 1 closed 1 0\n"
+                             "2 0 2 closed 0 1\n"
+                             "3 1 2 closed 2 0\n"
+                             "4 1 3 closed 1 1\n"
+                             "5 3 4 closed 2 1\n";
+    assertDump(search, dump_found);
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 6 && stat.expanded == 5 && stat.evaluated == 8);
+    assert(stat.dropped_duplicates == 1 && stat.popped_duplicates == 1);
+    assert(stat.reopen == 0 && stat.open == 1);
+
+    // x01, x12, y01 via the states 0, 1, 3, 5
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(planCost(&plan) == 4);
+    assert(pddlIVecSize(&plan.op) == 3);
+    assert(pddlIVecGet(&plan.op, 0) == 0);
+    assert(pddlIVecGet(&plan.op, 1) == 1);
+    assert(pddlIVecGet(&plan.op, 2) == 2);
+    pddlPlanOpIDsFree(&plan);
+
+    // [4, x12] reaches the goal with the same g-value 4, so it is dropped;
+    // then the open list is empty
+    ret = pddlSearchStep(search, &C.err);
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_EXHAUSTED);
+    assertDump(search, dump_found);
+    pddlSearchStat(search, &stat);
+    assert(stat.steps == 8 && stat.generated == 6 && stat.closed == 6);
+    assert(stat.expanded == 5 && stat.evaluated == 8);
+    assert(stat.dropped_duplicates == 2 && stat.popped_duplicates == 2);
+    assert(stat.reopen == 0 && stat.open == 0);
 
     pddlSearchDel(search);
     pddlHeurDel(heur);

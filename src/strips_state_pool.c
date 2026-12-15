@@ -219,8 +219,19 @@ TEST(strips_state_pool_bfs, strips_state_pool)
             if (!pddlISetIsSubset(&op->pre, &cur))
                 continue;
             pddlStripsOpApplyOnState(op, &cur, &succ);
+            // Find() finds exactly the stored states, under the IDs that
+            // Insert() returns, and it does not store anything
+            int num_states = pddlStripsStatePoolNumStates(&pool);
+            pddl_state_id_t found_id
+                    = pddlStripsStatePoolFind(&pool, &succ, NULL);
+            assert(pddlStripsStatePoolNumStates(&pool) == num_states);
             pddl_state_id_t next_id
                     = pddlStripsStatePoolInsert(&pool, &succ, NULL, &is_new);
+            if (is_new){
+                assert(found_id == PDDL_NO_STATE_ID);
+            }else{
+                assert(found_id == next_id);
+            }
             if (!is_new)
                 continue;
             if ((int)next_id >= alloc){
@@ -508,6 +519,71 @@ TEST(strips_state_pool_once_numeric_basic, strips_state_pool_once)
     pddlISetFree(&empty);
     pddlISetFree(&facts);
     pddlStripsStatePoolFree(&pool);
+}
+
+/*
+ * pddlStripsStatePoolFind() finds a state iff it is stored, with and
+ * without numeric parts: a state is not found if its numeric state is not
+ * stored, or if the numeric state is stored but only with other facts.
+ * It stores neither states nor numeric states.
+ */
+TEST(strips_state_pool_once_find, strips_state_pool_once)
+{
+    const int fluent_size = 3;
+    pddl_err_t err = PDDL_ERR_INIT;
+    pddl_strips_state_pool_t pool;
+    pddlStripsStatePoolInit(&pool, fluent_size, &err);
+    PDDL_ISET(set);
+    pddlISetAdd(&set, 0);
+    PDDL_ISET(set2);
+    pddlISetAdd(&set2, 1);
+    pddl_num_t num[3];
+    setNumStateInt(num, fluent_size, 1);
+    pddl_num_t num2[3];
+    setNumStateInt(num2, fluent_size, 7);
+
+    pddl_state_id_t id = pddlStripsStatePoolFind(&pool, &set, num);
+    assert(id == PDDL_NO_STATE_ID);
+    pddl_state_id_t sid = pddlStripsStatePoolInsert(&pool, &set, num, NULL);
+    assert(sid == 0);
+    id = pddlStripsStatePoolFind(&pool, &set, num);
+    assert(id == 0);
+    // The numeric state num2 is not stored
+    id = pddlStripsStatePoolFind(&pool, &set, num2);
+    assert(id == PDDL_NO_STATE_ID);
+    // The numeric state num is stored, but not with set2
+    id = pddlStripsStatePoolFind(&pool, &set2, num);
+    assert(id == PDDL_NO_STATE_ID);
+    assert(pddlStripsStatePoolNumStates(&pool) == 1);
+    assert(pddlStripsStatePoolNumNumericStates(&pool) == 1);
+
+    sid = pddlStripsStatePoolInsert(&pool, &set2, num2, NULL);
+    assert(sid == 1);
+    id = pddlStripsStatePoolFind(&pool, &set2, num2);
+    assert(id == 1);
+    id = pddlStripsStatePoolFind(&pool, &set, num);
+    assert(id == 0);
+    id = pddlStripsStatePoolFind(&pool, &set, num2);
+    assert(id == PDDL_NO_STATE_ID);
+    assert(pddlStripsStatePoolNumStates(&pool) == 2);
+    assert(pddlStripsStatePoolNumNumericStates(&pool) == 2);
+    pddlStripsStatePoolFree(&pool);
+
+    // Without numeric parts, NUMERIC_STATE is ignored
+    pddlStripsStatePoolInit(&pool, 0, &err);
+    id = pddlStripsStatePoolFind(&pool, &set, NULL);
+    assert(id == PDDL_NO_STATE_ID);
+    sid = pddlStripsStatePoolInsert(&pool, &set, NULL, NULL);
+    assert(sid == 0);
+    id = pddlStripsStatePoolFind(&pool, &set, NULL);
+    assert(id == 0);
+    id = pddlStripsStatePoolFind(&pool, &set2, NULL);
+    assert(id == PDDL_NO_STATE_ID);
+    assert(pddlStripsStatePoolNumStates(&pool) == 1);
+    pddlStripsStatePoolFree(&pool);
+
+    pddlISetFree(&set);
+    pddlISetFree(&set2);
 }
 
 /*

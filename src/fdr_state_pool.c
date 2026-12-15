@@ -1072,13 +1072,32 @@ TEST_ONCE(fdr_state_pool_incremental_array)
     pddlRandFree(&rnd);
 }
 
+/**
+ * Asserts that pddlFDRStatePoolFind() finds STATE in POOL iff it is stored
+ * (with the ID ID if so), and that it changes neither the stored states
+ * nor the nodes of the tree.
+ */
+static void assertFind(const pddl_fdr_state_pool_t *pool,
+                       const int *state,
+                       pddl_state_id_t id)
+{
+    int num_states = pddlIdxSetSize(&pool->states);
+    int num_nodes = (pool->is_tree ? pddlIdxSetSize(&pool->nodes) : 0);
+    pddl_state_id_t found = pddlFDRStatePoolFind(pool, state);
+    assert(found == id);
+    assert(pddlIdxSetSize(&pool->states) == num_states);
+    if (pool->is_tree)
+        assert(pddlIdxSetSize(&pool->nodes) == num_nodes);
+}
+
 /*
  * States of the task reached by random walks from the initial state (with
  * a fixed seed) get the same IDs in the array, in the tree (used if the
  * packed state of the task has at least three words), in the tree with the
  * incremental insertion with the previous state of the walk as the base
  * state, and in tree-or-ffd-array switching to the array at 1000 states,
- * and all pools return the stored states.
+ * and all pools return the stored states. pddlFDRStatePoolFind() finds
+ * every state in all pools iff it is stored, under the same ID.
  */
 TEST(fdr_state_pool_walk, fdr)
 {
@@ -1117,7 +1136,14 @@ TEST(fdr_state_pool_walk, fdr)
         memcpy(state, C.fdr.init, sizeof(int) * num_vars);
         pddl_state_id_t prev_id = PDDL_NO_STATE_ID;
         for (int step = 0; step < walk_len; ++step){
+            // Before the insertion, the state is found iff it is stored
+            pddl_state_id_t before = pddlFDRStatePoolFind(pool + 0, state);
+            pddl_state_id_t num = pddlFDRStatePoolSize(pool + 0);
+            for (int pi = 0; pi < 4; ++pi)
+                assertFind(pool + pi, state, before);
+
             pddl_state_id_t id = pddlFDRStatePoolInsert(pool + 0, state);
+            assert(before == (id == num ? PDDL_NO_STATE_ID : id));
             for (int pi = 1; pi < 3; ++pi){
                 pddl_state_id_t id2 = pddlFDRStatePoolInsert(pool + pi, state);
                 assert(id2 == id);
@@ -1126,6 +1152,8 @@ TEST(fdr_state_pool_walk, fdr)
                                         pool + 3, state, prev_id);
             assert(id3 == id);
             prev_id = id;
+            for (int pi = 0; pi < 4; ++pi)
+                assertFind(pool + pi, state, id);
 
             pddlISetClear(&app);
             pddlFDRAppOpFindSet(&C.fdr_app_op, state, &app);

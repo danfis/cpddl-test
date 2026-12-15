@@ -131,16 +131,30 @@ static void next(pddl_search_backend_t *be, int op_id, int g,
     assertInt(&gv, g);
 }
 
-/** Inserts SUCC and asserts it gets the ID ID and IS_NEW */
+/** Asserts that succ_find gives ID for SUCC (PDDL_NO_STATE_ID if SUCC is
+ *  not stored) */
+static void assertSuccFind(pddl_search_backend_t *be, pddl_state_id_t id,
+                           pddl_err_t *err)
+{
+    pddl_state_id_t fid;
+    int ret = BE_SUCC_FIND(be, &fid, err);
+    assert(ret == 0);
+    assert(fid == id);
+}
+
+/** Inserts SUCC and asserts it gets the ID ID and IS_NEW; succ_find
+ *  finds it before the insertion iff it is not new, and after it always */
 static void insert(pddl_search_backend_t *be, pddl_state_id_t id,
                    pddl_bool_t is_new, pddl_err_t *err)
 {
+    assertSuccFind(be, (is_new ? PDDL_NO_STATE_ID : id), err);
     pddl_state_id_t sid;
     pddl_bool_t snew;
     int ret = BE_SUCC_INSERT(be, &sid, &snew, err);
     assert(ret == 0);
     assert(sid == id);
     assert(snew == is_new);
+    assertSuccFind(be, id, err);
 }
 
 /** Asserts that the successors are exhausted */
@@ -153,7 +167,8 @@ static void noNext(pddl_search_backend_t *be, pddl_err_t *err)
 /*
  * The FDR backend keeps the contract also for the orders of calls that
  * the search algorithms do not use: insert_init twice; succ_is_goal and
- * succ_heur before succ_insert; succ_insert twice; load_state and state_*
+ * succ_heur before succ_insert; succ_find before and after succ_insert;
+ * succ_insert twice; load_state and state_*
  * of other states in the middle of an iteration (which does not affect
  * the iteration); expand twice; both variants of plan extraction of a
  * path not starting in the initial state, of a single state, and of an
@@ -854,8 +869,14 @@ static int succsCollect(pddl_search_backend_t *be,
         s->id[i] = PDDL_NO_STATE_ID;
         s->is_new[i] = pddl_false;
         if (insert){
+            // succ_find finds SUCC iff succ_insert does not store it anew
+            pddl_state_id_t fid;
+            ret = BE_SUCC_FIND(be, &fid, err);
+            assert(ret == 0);
             ret = BE_SUCC_INSERT(be, s->id + i, s->is_new + i, err);
             assert(ret == 0);
+            assert(fid == (s->is_new[i] ? PDDL_NO_STATE_ID : s->id[i]));
+            assertSuccFind(be, s->id[i], err);
         }
     }
     if (ret < 0){
@@ -1098,7 +1119,9 @@ static void assertLoadSame(pddl_search_backend_t *be,
  * 1. The same states are stored on the tested backend and on another
  *    (reference) backend, by expanding the stored states in the order of
  *    their IDs and storing all their successors with succ_insert (at most
- *    PRESSURE_STATES expansions), and the successors are recorded.
+ *    PRESSURE_STATES expansions), and the successors are recorded;
+ *    succ_find must find a successor before succ_insert iff it is not new,
+ *    and after succ_insert always.
  * 2. The tested backend starts the iteration over the successors of the
  *    initial state and creates the first SUCC.
  * 3. In the middle of that iteration, the recorded transitions of the last
