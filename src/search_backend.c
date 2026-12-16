@@ -406,6 +406,132 @@ TEST_ONCE(search_backend_fdr_heur)
 }
 
 
+/** Returns the operator-potential heuristic of FDR with goal-count
+ *  potentials without disambiguation (no LP solver needed) */
+static pddl_heur_t *goalCountOpPot(const pddl_fdr_t *fdr, pddl_err_t *err)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_GOAL_COUNT_TYPE;
+    opt.state.type = PDDL_HPOT_STATE_NONE;
+    pddl_hpot_config_t cfg = PDDL_HPOT_CONFIG_INIT;
+    cfg.fdr = fdr;
+    cfg.disambiguation = pddl_false;
+    cfg.op_pot = PDDL_HPOT_OP_POT_INT;
+    cfg.opt = &opt;
+    cfg.opt_size = 1;
+    pddl_heur_t *h = pddlHeurOpPot(&cfg, err);
+    assert(h != NULL);
+    return h;
+}
+
+/**
+ * Asserts the operator-potential heuristics of BE: the heuristic OP_POT_ID
+ * is the operator-potential heuristic H, the heuristic ORD_ID is an
+ * ordinary heuristic, and every operator ID of the successors of the
+ * initial state indexes the operator potentials. The last call is the
+ * failing heur_op_pot() of ORD_ID, so only del() may follow.
+ */
+static void assertOpPot(pddl_search_backend_t *be,
+                        int op_pot_id,
+                        int ord_id,
+                        const pddl_heur_t *h,
+                        pddl_err_t *err)
+{
+    assert(BE_HEUR_IS_OP_POT(be, op_pot_id));
+    assert(!BE_HEUR_IS_OP_POT(be, ord_id));
+
+    pddl_heur_op_pot_t exp, op_pot;
+    int ret = pddlHeurGetOpPot(h, &exp, err);
+    assert(ret == 0);
+    ret = BE_HEUR_OP_POT(be, op_pot_id, &op_pot, err);
+    assert(ret == 0);
+    assert(op_pot.is_admissible == exp.is_admissible);
+    assert(op_pot.is_state_dependent == exp.is_state_dependent);
+    assert(op_pot.init_h == exp.init_h);
+    assert(op_pot.op_size == exp.op_size);
+    assert(op_pot.op_pot == exp.op_pot);
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    pddl_num_t g;
+    ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, err);
+    assert(ret == 0);
+    load(be, id, 0, err);
+    ret = BE_EXPAND(be, err);
+    assert(ret == 1);
+    int num_succs = 0;
+    while ((ret = BE_SUCC_NEXT(be, err)) == 0){
+        int op_id;
+        ret = BE_SUCC_OP_ID(be, &op_id, err);
+        assert(ret == 0);
+        assert(op_id >= 0 && op_id < op_pot.op_size);
+        ++num_succs;
+    }
+    assert(ret == 1);
+    assert(num_succs > 0);
+
+    pddl_heur_op_pot_t none;
+    ret = BE_HEUR_OP_POT(be, ord_id, &none, err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(err));
+    pddlErrClear(err);
+}
+
+/*
+ * The FDR backend reports which heuristics are operator-potential
+ * heuristics and gives the operator potentials of pddlHeurGetOpPot(), both
+ * for the main heuristic and for a tie-breaking heuristic; it refuses the
+ * operator potentials of an ordinary heuristic, and an operator-potential
+ * heuristic inferred for a task with another number of operators.
+ */
+TEST_ONCE(search_backend_fdr_op_pot)
+{
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_heur_t *op_pot = goalCountOpPot(&fdr, &err);
+    pddl_heur_t *gc = pddlHeurGoalCount(&fdr, NULL, &err);
+    assert(gc != NULL);
+
+    // Operator-potential main heuristic, ordinary tie-breaking heuristic
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.fdr.heur = op_pot;
+    cfg.fdr.tb_heurs[0] = gc;
+    cfg.fdr.tb_heurs_size = 1;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
+    assert(be != NULL);
+    assertOpPot(be, BE_HEUR_ID(be), BE_HEUR_TB_ID(be, 0), op_pot, &err);
+    BE_DEL(be);
+
+    // Ordinary main heuristic, operator-potential tie-breaking heuristic
+    cfg.fdr.heur = gc;
+    cfg.fdr.tb_heurs[0] = op_pot;
+    be = pddlSearchBackendNew(&cfg, &err);
+    assert(be != NULL);
+    assertOpPot(be, BE_HEUR_TB_ID(be, 0), BE_HEUR_ID(be), op_pot, &err);
+    BE_DEL(be);
+
+    // Operator potentials of a task with one more operator
+    pddl_fdr_t fdr2;
+    tinyTaskInit(&fdr2);
+    addOp(&fdr2, "x10", 1, (int[]){ 0, 1, END }, (int[]){ 0, 0, END });
+    pddl_heur_t *op_pot2 = goalCountOpPot(&fdr2, &err);
+    cfg.fdr.heur = gc;
+    cfg.fdr.tb_heurs[0] = op_pot2;
+    be = pddlSearchBackendNew(&cfg, &err);
+    assert(be == NULL);
+    assert(pddlErrIsSet(&err));
+    pddlErrClear(&err);
+
+    pddlHeurDel(op_pot2);
+    pddlFDRFree(&fdr2);
+    pddlHeurDel(gc);
+    pddlHeurDel(op_pot);
+    pddlFDRFree(&fdr);
+}
+
 /** Returns the line written by state_write() for CUR (to be freed with
  *  PDDL_FREE()) */
 static char *stateStr(pddl_search_backend_t *be, pddl_err_t *err)
@@ -1307,4 +1433,39 @@ TEST(search_backend_pddl_pressure, lifted_search)
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.pddl.task = &C.pddl;
     pressure(&cfg, &C.err);
+}
+
+/*
+ * The PDDL backend has no operator-potential heuristics: no lifted
+ * heuristic is one, and heur_op_pot() always fails.
+ */
+TEST(search_backend_pddl_op_pot, lifted_search)
+{
+    pddl_lifted_heur_t *blind = pddlLiftedHeurBlind();
+    pddl_lifted_heur_t *blind_tb = pddlLiftedHeurBlind();
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    cfg.pddl.heur = blind;
+    cfg.pddl.tb_heurs[0] = blind_tb;
+    cfg.pddl.tb_heurs_size = 1;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
+    if (be == NULL){
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        pddlLiftedHeurDel(blind);
+        pddlLiftedHeurDel(blind_tb);
+        return;
+    }
+    assert(!BE_HEUR_IS_OP_POT(be, BE_HEUR_ID(be)));
+    assert(!BE_HEUR_IS_OP_POT(be, BE_HEUR_TB_ID(be, 0)));
+
+    pddl_heur_op_pot_t op_pot;
+    int ret = BE_HEUR_OP_POT(be, BE_HEUR_ID(be), &op_pot, &C.err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&C.err));
+    pddlErrClear(&C.err);
+
+    BE_DEL(be);
+    pddlLiftedHeurDel(blind);
+    pddlLiftedHeurDel(blind_tb);
 }
