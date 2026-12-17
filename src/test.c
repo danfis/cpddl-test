@@ -307,14 +307,20 @@ static void skipChildren(int task_id, const test_def_t *test)
 
 static void progress(void)
 {
+    // overall_timer is stopped by the main thread only after this thread
+    // is joined, so stopping a local copy is race-free.
+    pddl_timer_t elapsed = overall_timer;
+    pddlTimerStop(&elapsed);
+
     sem_wait(&shared->lock);
     int cnt = printf("Done: tasks %d / %d, jobs %d+%d / %d,"
-                     " tear-down: %d+%d / %d",
+                     " tear-down: %d+%d / %d, time: %.2fs",
                      shared->tasks_done, num_enabled_tasks,
                      shared->jobs_done, shared->jobs_skipped,
                      num_enabled_jobs,
                      shared->jobs_tear_down_done, shared->jobs_skipped,
-                     num_enabled_jobs);
+                     num_enabled_jobs,
+                     pddlTimerElapsedInSF(&elapsed));
     for (; cnt < PROGRESS_COLUMNS; ++cnt)
         printf(" ");
     printf("\n");
