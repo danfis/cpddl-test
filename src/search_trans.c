@@ -134,6 +134,11 @@ static int runTrans(const pddl_search_config_t *cfg, pddl_search_stat_t *stat)
     pddlSearchStat(search, stat);
     checkTransStat(stat, st, cfg->alg,
                    pddlNumIsPosInf(&cfg->plan_cost_upper_bound));
+    // Stored states are not looked up during the expansion
+    if (cfg->alg == PDDL_SEARCH_TRANS_ASTAR_OP_POT
+            || cfg->alg == PDDL_SEARCH_TRANS_GBFS_OP_POT){
+        assert(stat->dropped_duplicates == stat->popped_duplicates);
+    }
 
     int cost = -1;
     if (st == PDDL_SEARCH_FOUND){
@@ -210,18 +215,19 @@ static void transGreedy(pddl_search_alg_t alg,
 }
 
 /**
- * Runs transition-based A* with the heuristic HEUR (and the tie-breaking
- * heuristic TB_HEUR if not NULL), which must be admissible, and prints the
- * cost of the found plan ("Cost: ...", asserting that it is the optimal
- * cost if known) or "Unsolvable", as A* does in search.c (so the outputs
- * of both are the same). The statistics are stored in STAT. The
- * heuristics are deleted here.
+ * Runs the transition-based A* search ALG with the heuristic HEUR (and the
+ * tie-breaking heuristic TB_HEUR if not NULL), which must be admissible,
+ * and prints the cost of the found plan ("Cost: ...", asserting that it is
+ * the optimal cost if known) or "Unsolvable", as A* does in search.c (so
+ * the outputs of both are the same). The statistics are stored in STAT.
+ * The heuristics are deleted here.
  */
-static void transOptimal(pddl_heur_t *heur,
-                         pddl_heur_t *tb_heur,
-                         pddl_search_stat_t *stat)
+static void transOptimalAlg(pddl_search_alg_t alg,
+                            pddl_heur_t *heur,
+                            pddl_heur_t *tb_heur,
+                            pddl_search_stat_t *stat)
 {
-    int cost = transRun(PDDL_SEARCH_TRANS_ASTAR, 1, heur, tb_heur, stat);
+    int cost = transRun(alg, 1, heur, tb_heur, stat);
     if (cost >= 0){
         printf("Cost: %d\n", cost);
         if (C.optimal_cost >= 0)
@@ -230,6 +236,16 @@ static void transOptimal(pddl_heur_t *heur,
         assert(C.optimal_cost < 0);
         printf("Unsolvable\n");
     }
+}
+
+/**
+ * transOptimalAlg() with PDDL_SEARCH_TRANS_ASTAR.
+ */
+static void transOptimal(pddl_heur_t *heur,
+                         pddl_heur_t *tb_heur,
+                         pddl_search_stat_t *stat)
+{
+    transOptimalAlg(PDDL_SEARCH_TRANS_ASTAR, heur, tb_heur, stat);
 }
 
 /*
@@ -304,7 +320,8 @@ TEST(search_trans_lazy_ff_reopen, search)
 }
 
 /**
- * Runs the transition-based greedy search ALG with FF with or without
+ * Runs the transition-based greedy search ALG with the heuristic HEUR
+ * (deleted here) with or without
  * re-opening (REOPEN) in the anytime mode: after every found plan, it
  * validates the plan, asserts that it is strictly cheaper than the previous
  * one, lowers the upper bound on the plan cost to cost - eps, and continues
@@ -314,13 +331,16 @@ TEST(search_trans_lazy_ff_reopen, search)
  * the optimal one without it. Only tasks with a known optimal cost are
  * used.
  */
-static void transAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
+static void transAnytimeGreedyHeur(pddl_search_alg_t alg,
+                                   pddl_bool_t reopen,
+                                   pddl_heur_t *heur)
 {
-    if (C.optimal_cost < 0)
-        return;
-
-    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
     assert(heur != NULL);
+    if (C.optimal_cost < 0){
+        pddlHeurDel(heur);
+        return;
+    }
+
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
@@ -370,6 +390,14 @@ static void transAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
     }else{
         assert(last_cost >= C.optimal_cost);
     }
+}
+
+/**
+ * transAnytimeGreedyHeur() with FF.
+ */
+static void transAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
+{
+    transAnytimeGreedyHeur(alg, reopen, pddlHeurHFF(&C.fdr, &C.err));
 }
 
 /*
@@ -487,4 +515,324 @@ TEST(search_trans_wastar_ff, search)
 {
     transSuboptimal(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR, 2,
                     pddlHeurHFF(&C.fdr, &C.err), NULL);
+}
+
+/** Returns the operator-potential heuristic of FDR with goal-count
+ *  potentials without disambiguation (no LP solver needed) */
+static pddl_heur_t *opPotGC(const pddl_fdr_t *fdr, pddl_err_t *err)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_GOAL_COUNT_TYPE;
+    opt.state.type = PDDL_HPOT_STATE_NONE;
+    pddl_hpot_config_t cfg = PDDL_HPOT_CONFIG_INIT;
+    cfg.fdr = fdr;
+    cfg.disambiguation = pddl_false;
+    cfg.op_pot = PDDL_HPOT_OP_POT_INT;
+    cfg.opt = &opt;
+    cfg.opt_size = 1;
+    pddl_heur_t *h = pddlHeurOpPot(&cfg, err);
+    assert(h != NULL);
+    return h;
+}
+
+/*
+ * Transition-based eager GBFS with the goal-count operator-potential
+ * heuristic: the same as search_trans_lazy_ff, and no stored state is
+ * looked up during the expansion.
+ */
+TEST(search_trans_gbfs_op_pot_gc, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, opPotGC(&C.fdr, &C.err), NULL);
+}
+
+/*
+ * Transition-based A* with the goal-count operator-potential heuristic,
+ * which is not admissible: the same as search_trans_gbfs_op_pot_gc.
+ */
+TEST(search_trans_astar_op_pot_gc, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transGreedy(PDDL_SEARCH_TRANS_ASTAR_OP_POT, opPotGC(&C.fdr, &C.err),
+                NULL);
+}
+
+/*
+ * Transition-based eager GBFS with the goal-count operator-potential
+ * heuristic and FF as the tie-breaking heuristic: the same as
+ * search_trans_gbfs_op_pot_gc.
+ */
+TEST(search_trans_gbfs_op_pot_gc_tb_ff, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, opPotGC(&C.fdr, &C.err),
+                pddlHeurHFF(&C.fdr, &C.err));
+}
+
+/*
+ * Transition-based A* with the goal-count operator-potential heuristic and
+ * FF as the tie-breaking heuristic: the same as
+ * search_trans_gbfs_op_pot_gc.
+ */
+TEST(search_trans_astar_op_pot_gc_tb_ff, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transGreedy(PDDL_SEARCH_TRANS_ASTAR_OP_POT, opPotGC(&C.fdr, &C.err),
+                pddlHeurHFF(&C.fdr, &C.err));
+}
+
+/*
+ * Transition-based eager GBFS with FF and the goal-count
+ * operator-potential heuristic as the tie-breaking heuristic: the same as
+ * search_trans_gbfs_op_pot_gc.
+ */
+TEST(search_trans_gbfs_op_pot_ff_tb_gc, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, pddlHeurHFF(&C.fdr, &C.err),
+                opPotGC(&C.fdr, &C.err));
+}
+
+/*
+ * Transition-based A* with LM-cut and the goal-count operator-potential
+ * heuristic as the tie-breaking heuristic finds an optimal plan, because
+ * the main heuristic is admissible (the same output as
+ * search_trans_astar_lmc).
+ */
+TEST(search_trans_astar_op_pot_lmc_tb_gc, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    pddl_search_stat_t stat;
+    transOptimalAlg(PDDL_SEARCH_TRANS_ASTAR_OP_POT,
+                    pddlHeurLMCut(&C.fdr, &C.err),
+                    opPotGC(&C.fdr, &C.err), &stat);
+}
+
+/*
+ * Anytime transition-based eager GBFS with the goal-count
+ * operator-potential heuristic and re-opening ends with an optimal plan:
+ * the same as search_anytime_trans_lazy_ff_reopen, i.e., nothing within
+ * the bound is lost, also with h-values depending on the path.
+ */
+TEST(search_anytime_trans_gbfs_op_pot_gc_reopen, search)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    transAnytimeGreedyHeur(PDDL_SEARCH_TRANS_GBFS_OP_POT, pddl_true,
+                           opPotGC(&C.fdr, &C.err));
+}
+
+/**
+ * Returns the operator-potential heuristic of C.fdr with the admissible
+ * potentials maximizing the h-value of the initial state with
+ * disambiguation; MG_STRIPS and MUTEX are initialized for it and must be
+ * freed by the caller.
+ */
+static pddl_heur_t *opPotInit(pddl_mg_strips_t *mg_strips,
+                              pddl_mutex_pairs_t *mutex)
+{
+    pddlMGStripsInitFDR(mg_strips, &C.fdr);
+    pddlMutexPairsInitStrips(mutex, &mg_strips->strips);
+    pddlMutexPairsAddMGroups(mutex, &mg_strips->mg);
+    pddlH2FwMutex(&mg_strips->strips, mutex, &C.err);
+    pddlStripsDisambiguatePres(&mg_strips->strips, mutex, &mg_strips->mg,
+                               NULL, NULL, &C.err);
+    pddlStripsRemoveUselessDelEffs(&mg_strips->strips, mutex, NULL, &C.err);
+
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_STATE_TYPE;
+    opt.state.type = PDDL_HPOT_STATE_INIT;
+    pddl_hpot_config_t cfg = PDDL_HPOT_CONFIG_INIT;
+    cfg.fdr = &C.fdr;
+    cfg.mg_strips = mg_strips;
+    cfg.mutex = mutex;
+    cfg.disambiguation = pddl_true;
+    cfg.op_pot = PDDL_HPOT_OP_POT_INT;
+    cfg.opt = &opt;
+    cfg.opt_size = 1;
+    pddl_heur_t *h = pddlHeurOpPot(&cfg, &C.err);
+    assert(h != NULL);
+    return h;
+}
+
+/*
+ * Transition-based A* with the admissible operator-potential heuristic
+ * maximizing the h-value of the initial state finds an optimal plan, or
+ * proves the task unsolvable (with the same output as search_astar_lmc);
+ * a task proved unsolvable by the inference of potentials ends in the init
+ * step.
+ */
+TEST_COND(search_trans_astar_op_pot_init, search, LP)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    pddl_mg_strips_t mg_strips;
+    pddl_mutex_pairs_t mutex;
+    pddl_heur_t *heur = opPotInit(&mg_strips, &mutex);
+    pddl_heur_op_pot_t op_pot;
+    int ret = pddlHeurGetOpPot(heur, &op_pot, &C.err);
+    assert(ret == 0);
+    assert(op_pot.is_admissible);
+    pddl_bool_t proved_unsolvable = (op_pot.init_h == PDDL_COST_DEAD_END);
+
+    pddl_search_stat_t stat;
+    transOptimalAlg(PDDL_SEARCH_TRANS_ASTAR_OP_POT, heur, NULL, &stat);
+    if (proved_unsolvable)
+        assert(stat.steps == 0);
+    pddlMutexPairsFree(&mutex);
+    pddlMGStripsFree(&mg_strips);
+}
+
+/*
+ * Transition-based eager GBFS with the operator-potential heuristic of
+ * search_trans_astar_op_pot_init: the same as search_trans_gbfs_op_pot_gc.
+ */
+TEST_COND(search_trans_gbfs_op_pot_init, search, LP)
+{
+    if (C.fdr.has_cond_eff)
+        return;
+    pddl_mg_strips_t mg_strips;
+    pddl_mutex_pairs_t mutex;
+    pddl_heur_t *heur = opPotInit(&mg_strips, &mutex);
+    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, heur, NULL);
+    pddlMutexPairsFree(&mutex);
+    pddlMGStripsFree(&mg_strips);
+}
+
+
+/** Terminator of (var, val) lists */
+#define END -1
+
+/** Sets the (var, val) pairs from the END-terminated list VV in PS */
+static void setPartState(pddl_fdr_part_state_t *ps, const int *vv)
+{
+    for (int i = 0; vv[i] != END; i += 2)
+        pddlFDRPartStateSet(ps, vv[i], vv[i + 1]);
+}
+
+/** Adds an operator to FDR; PRE and EFF are END-terminated lists of
+ *  (var, val) pairs. */
+static void addOp(pddl_fdr_t *fdr,
+                  const char *name,
+                  int cost,
+                  const int *pre,
+                  const int *eff)
+{
+    pddl_fdr_op_t *op = pddlFDROpNewEmpty();
+    op->name = PDDL_STRDUP(name);
+    op->cost = cost;
+    setPartState(&op->pre, pre);
+    setPartState(&op->eff, eff);
+    pddlFDROpsAddSteal(&fdr->op, op);
+}
+
+/*
+ * The tiny task of tests/src/search_backend.c: x in {0, 1, 2}, y in
+ * {0, 1}, the initial state (0, 0), the goal (2, 1), and the operators
+ * x01 (ID 0, cost 1), x12 (ID 1, cost 1, requires x = 1), and y01 (ID 2,
+ * cost 2).
+ */
+static void tinyTaskInit(pddl_fdr_t *fdr)
+{
+    memset(fdr, 0, sizeof(*fdr));
+    pddlFDRVarsAdd(&fdr->var, 3);
+    pddlFDRVarsAdd(&fdr->var, 2);
+    fdr->init = PDDL_ZALLOC_ARR(int, 2);
+    pddlFDROpsInit(&fdr->op);
+    addOp(fdr, "x01", 1, (int[]){ 0, 0, END }, (int[]){ 0, 1, END });
+    addOp(fdr, "x12", 1, (int[]){ 0, 1, END }, (int[]){ 0, 2, END });
+    addOp(fdr, "y01", 2, (int[]){ 1, 0, END }, (int[]){ 1, 1, END });
+    pddlFDRPartStateInit(&fdr->goal);
+    setPartState(&fdr->goal, (int[]){ 0, 2, 1, 1, END });
+}
+
+/** Asserts that pddlSearchNew() refuses CFG with an error */
+static void assertRefused(const pddl_search_config_t *cfg, pddl_err_t *err)
+{
+    pddl_search_t *search = pddlSearchNew(cfg, err);
+    assert(search == NULL);
+    assert(pddlErrIsSet(err));
+    pddlErrClear(err);
+}
+
+/*
+ * pddlSearchNew() refuses an operator-potential heuristic, as the main or
+ * a tie-breaking heuristic, with every algorithm except
+ * PDDL_SEARCH_TRANS_ASTAR_OP_POT and PDDL_SEARCH_TRANS_GBFS_OP_POT, and
+ * refuses these two without an operator-potential heuristic. With the
+ * goal-count operator-potential heuristic, both find the only plan of the
+ * tiny task (x01, x12, y01 in some order; cost 4).
+ */
+TEST_ONCE(search_op_pot_refused)
+{
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_heur_t *op_pot = opPotGC(&fdr, &err);
+    pddl_heur_t *ff = pddlHeurHFF(&fdr, &err);
+    assert(ff != NULL);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.h_weight = 2;
+    const pddl_search_alg_t other_algs[] = {
+        PDDL_SEARCH_ASTAR,
+        PDDL_SEARCH_WEIGHTED_ASTAR,
+        PDDL_SEARCH_GBFS,
+        PDDL_SEARCH_LAZY,
+        PDDL_SEARCH_TRANS_LAZY,
+        PDDL_SEARCH_TRANS_GBFS,
+        PDDL_SEARCH_TRANS_ASTAR,
+        PDDL_SEARCH_TRANS_WEIGHTED_ASTAR,
+    };
+    int other_algs_size = sizeof(other_algs) / sizeof(other_algs[0]);
+    for (int i = 0; i < other_algs_size; ++i){
+        cfg.alg = other_algs[i];
+        cfg.fdr.heur = op_pot;
+        cfg.fdr.tb_heurs_size = 0;
+        assertRefused(&cfg, &err);
+
+        cfg.fdr.heur = ff;
+        cfg.fdr.tb_heurs[0] = op_pot;
+        cfg.fdr.tb_heurs_size = 1;
+        assertRefused(&cfg, &err);
+    }
+
+    const pddl_search_alg_t op_pot_algs[] = {
+        PDDL_SEARCH_TRANS_ASTAR_OP_POT,
+        PDDL_SEARCH_TRANS_GBFS_OP_POT,
+    };
+    for (int i = 0; i < 2; ++i){
+        cfg.alg = op_pot_algs[i];
+        cfg.fdr.heur = ff;
+        cfg.fdr.tb_heurs_size = 0;
+        assertRefused(&cfg, &err);
+
+        cfg.fdr.heur = op_pot;
+        pddl_search_t *search = pddlSearchNew(&cfg, &err);
+        assert(search != NULL);
+        pddl_search_status_t st = pddlSearchInitStep(search, &err);
+        while (st == PDDL_SEARCH_CONT)
+            st = pddlSearchStep(search, &err);
+        assert(st == PDDL_SEARCH_FOUND);
+        pddl_plan_op_ids_t plan;
+        pddlPlanOpIDsInit(&plan);
+        int ret = pddlSearchExtractPlanOpIDs(search, &plan, &err);
+        assert(ret == 0);
+        assert(pddlIVecSize(&plan.op) == 3);
+        assert(planCost(&plan) == 4);
+        pddlPlanOpIDsFree(&plan);
+        pddlSearchDel(search);
+    }
+
+    pddlHeurDel(ff);
+    pddlHeurDel(op_pot);
+    pddlFDRFree(&fdr);
 }
