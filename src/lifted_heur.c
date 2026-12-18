@@ -250,7 +250,7 @@ static pddl_num_t liftedEval(pddl_lifted_heur_relaxed_t *h,
                              const pddl_iset_t *state,
                              const pddl_ground_atoms_t *gatoms)
 {
-    pddl_num_t v = pddlLiftedHeurRelaxedEvalState(h, state, gatoms);
+    pddl_num_t v = pddlLiftedHeurRelaxedEvalState(h, state, gatoms, NULL);
     assert(v.delta == 0);
     assert(pddlNumIsPosInf(&v) || !pddlNumIsNeg(&v));
     return v;
@@ -649,5 +649,480 @@ TEST_ONCE(lifted_heur_unsupported_cost)
     assert(pddlErrIsSet(&C.err));
     pddlErrClear(&C.err);
 
+    pddlFree(&pddl);
+}
+
+/** Returns true if A and B contain the same atoms */
+static pddl_bool_t groundAtomsEq(const pddl_ground_atoms_t *a,
+                                 const pddl_ground_atoms_t *b)
+{
+    if (pddlGroundAtomsSize(a) != pddlGroundAtomsSize(b))
+        return pddl_false;
+    for (int i = 0; i < pddlGroundAtomsSize(a); ++i){
+        const pddl_ground_atom_t *ga = pddlGroundAtomsGetConst(a, i);
+        if (pddlGroundAtomsFindPred(b, ga->pred, ga->arg, ga->arity) == NULL)
+            return pddl_false;
+    }
+    return pddl_true;
+}
+
+/** Fills USEFUL with garbage, i.e., with the atoms of GATOMS */
+static void fillGarbageAtoms(pddl_ground_atoms_t *useful,
+                             const pddl_ground_atoms_t *gatoms)
+{
+    pddlGroundAtomsClear(useful);
+    for (int i = 0; i < pddlGroundAtomsSize(gatoms) && i < 3; ++i){
+        const pddl_ground_atom_t *ga = pddlGroundAtomsGetConst(gatoms, i);
+        pddlGroundAtomsAddPred(useful, ga->pred, ga->arg, ga->arity);
+    }
+}
+
+/** Returns true if the values A and B are equal, including +infinity */
+static pddl_bool_t heurValueEq(const pddl_num_t *a, const pddl_num_t *b)
+{
+    if (pddlNumIsPosInf(a) || pddlNumIsPosInf(b))
+        return pddlNumIsPosInf(a) && pddlNumIsPosInf(b);
+    return pddlNumEq(a, b);
+}
+
+/** Returns true if the goal of PDDL is a conjunction of positive atoms */
+static pddl_bool_t goalIsPosConj(const pddl_t *pddl)
+{
+    pddl_fm_const_it_t it;
+    PDDL_FM_FOR_EACH(pddl->goal, &it, fm){
+        if (pddlFmIsAnd(fm))
+            continue;
+        if (!pddlFmIsAtom(fm) || pddlFmToAtomConst(fm)->neg)
+            return pddl_false;
+    }
+    return pddl_true;
+}
+
+/** Returns true if FM contains a negative atom of a non-static predicate
+ *  other than the equality */
+static pddl_bool_t fmHasNegFluent(const pddl_t *pddl, const pddl_fm_t *fm)
+{
+    pddl_fm_const_it_atom_t it;
+    PDDL_FM_FOR_EACH_ATOM(fm, &it, atom){
+        if (atom->neg && atom->pred != pddl->pred.eq_pred
+                && !pddlIsPredStatic(pddl, atom->pred)){
+            return pddl_true;
+        }
+    }
+    return pddl_false;
+}
+
+/** Returns true if an action of PDDL (or its conditional effect) has a
+ *  negative precondition of a non-static predicate */
+static pddl_bool_t hasNegPre(const pddl_t *pddl)
+{
+    for (int ai = 0; ai < pddl->action.action_size; ++ai){
+        const pddl_action_t *action = pddl->action.action + ai;
+        if (fmHasNegFluent(pddl, action->pre))
+            return pddl_true;
+        pddl_fm_const_it_when_t wit;
+        PDDL_FM_FOR_EACH_WHEN(action->eff, &wit, when){
+            if (fmHasNegFluent(pddl, when->pre))
+                return pddl_true;
+        }
+    }
+    return pddl_false;
+}
+
+/** Returns true if FACTS (IDs of GATOMS) contain an atom of USEFUL */
+static pddl_bool_t addsUsefulAtom(const pddl_iset_t *facts,
+                                  const pddl_ground_atoms_t *gatoms,
+                                  const pddl_ground_atoms_t *useful)
+{
+    PDDL_ISET_FOR_EACH(facts, fact){
+        const pddl_ground_atom_t *ga = pddlGroundAtomsGetConst(gatoms, fact);
+        if (pddlGroundAtomsFindPred(useful, ga->pred, ga->arg,
+                                    ga->arity) != NULL){
+            return pddl_true;
+        }
+    }
+    return pddl_false;
+}
+
+/** Returns true if an operator of STRIPS applicable in STATE adds an atom
+ *  of USEFUL in STATE (counting the conditional effects that fire) */
+static pddl_bool_t existsPreferredOp(const pddl_strips_t *strips,
+                                     const pddl_iset_t *state,
+                                     const pddl_ground_atoms_t *gatoms,
+                                     const pddl_ground_atoms_t *useful)
+{
+    for (int op_id = 0; op_id < strips->op.op_size; ++op_id){
+        const pddl_strips_op_t *op = strips->op.op[op_id];
+        if (!pddlISetIsSubset(&op->pre, state))
+            continue;
+        if (addsUsefulAtom(&op->add_eff, gatoms, useful))
+            return pddl_true;
+        for (int cei = 0; cei < op->cond_eff_size; ++cei){
+            const pddl_strips_op_cond_eff_t *ce = op->cond_eff + cei;
+            if (pddlISetIsSubset(&ce->pre, state)
+                    && addsUsefulAtom(&ce->add_eff, gatoms, useful)){
+                return pddl_true;
+            }
+        }
+    }
+    return pddl_false;
+}
+
+/** Lifted relaxed heuristics and the ground task for the checks of the
+ *  useful atoms */
+struct useful_check {
+    lifted_heurs_t hs;
+    pddl_strips_t strips;
+    /** Ground atoms of the facts of .strips (in the order of the facts) */
+    pddl_ground_atoms_t gatoms;
+    /** True if the task has negative preconditions */
+    pddl_bool_t has_neg_pre;
+    pddl_ground_atoms_t useful;
+    pddl_ground_atoms_t useful2;
+};
+typedef struct useful_check useful_check_t;
+
+/** Checks the useful atoms of the lifted relaxed heuristic H in STATE;
+ *  IS_FF is true for the h^FF variants */
+static void checkUsefulAtomsHeur(useful_check_t *uc,
+                                 pddl_lifted_heur_relaxed_t *h,
+                                 pddl_bool_t is_ff,
+                                 const pddl_iset_t *state)
+{
+    pddl_ground_atoms_t *useful = &uc->useful;
+    const pddl_ground_atoms_t *gatoms = &uc->gatoms;
+
+    // The value does not depend on the useful atoms, they are cleared
+    // first, and repeated calls give the same useful atoms
+    pddl_num_t v = pddlLiftedHeurRelaxedEvalState(h, state, gatoms, NULL);
+    fillGarbageAtoms(useful, gatoms);
+    pddl_num_t v2 = pddlLiftedHeurRelaxedEvalState(h, state, gatoms, useful);
+    assert(heurValueEq(&v, &v2));
+    fillGarbageAtoms(&uc->useful2, gatoms);
+    v2 = pddlLiftedHeurRelaxedEvalState(h, state, gatoms, &uc->useful2);
+    assert(heurValueEq(&v, &v2));
+    assert(groundAtomsEq(useful, &uc->useful2));
+
+    if (!is_ff){
+        assert(pddlGroundAtomsSize(useful) == 0);
+        return;
+    }
+
+    // No useful atom is in the state or of a static predicate
+    for (int i = 0; i < pddlGroundAtomsSize(useful); ++i){
+        const pddl_ground_atom_t *ga = pddlGroundAtomsGetConst(useful, i);
+        assert(!pddlIsPredStatic(&C.pddl, ga->pred));
+        const pddl_ground_atom_t *sa;
+        sa = pddlGroundAtomsFindPred(gatoms, ga->pred, ga->arg, ga->arity);
+        assert(sa == NULL || !pddlISetIn(sa->id, state));
+    }
+
+    pddl_bool_t dead_end = pddlNumIsPosInf(&v);
+    pddl_bool_t goal = pddlISetIsSubset(&uc->strips.goal, state);
+    assert((pddlGroundAtomsSize(useful) > 0) == (!dead_end && !goal));
+
+    // Every goal atom that is not in the state is useful
+    if (!dead_end && goalIsPosConj(&C.pddl)){
+        pddl_fm_const_it_atom_t it;
+        PDDL_FM_FOR_EACH_ATOM(C.pddl.goal, &it, atom){
+            if (pddlIsPredStatic(&C.pddl, atom->pred))
+                continue;
+            const pddl_ground_atom_t *ga;
+            ga = pddlGroundAtomsFindAtom(gatoms, atom, NULL);
+            if (ga != NULL && pddlISetIn(ga->id, state))
+                continue;
+            assert(pddlGroundAtomsFindAtom(useful, atom, NULL) != NULL);
+        }
+    }
+
+    // A preferred operator exists
+    if (!uc->has_neg_pre && !dead_end && !goal)
+        assert(existsPreferredOp(&uc->strips, state, gatoms, useful));
+}
+
+static void checkUsefulAtomsState(const pddl_iset_t *state, void *ud)
+{
+    useful_check_t *uc = ud;
+    checkUsefulAtomsHeur(uc, &uc->hs.hff_add, pddl_true, state);
+    checkUsefulAtomsHeur(uc, &uc->hs.hff_max, pddl_true, state);
+    checkUsefulAtomsHeur(uc, &uc->hs.hmax, pddl_false, state);
+    checkUsefulAtomsHeur(uc, &uc->hs.hadd, pddl_false, state);
+}
+
+/** Checks the useful atoms of the lifted relaxed heuristics of C.pddl on
+ *  the states of a walk and along the plan from the task's .plan file (if
+ *  there is one and it can be parsed). STRIPS tasks only. */
+static void usefulAtoms(void)
+{
+    if (pddlIsNumeric(&C.pddl))
+        return;
+
+    useful_check_t uc;
+    groundTask(&C.pddl, &uc.strips, &uc.gatoms);
+    liftedHeursInit(&uc.hs);
+    uc.has_neg_pre = hasNegPre(&C.pddl);
+    pddlGroundAtomsInit(&uc.useful);
+    pddlGroundAtomsInit(&uc.useful2);
+
+    forEachStripsWalkState(&uc.strips, checkUsefulAtomsState, &uc);
+
+    if (C.plan_file_path[0] != '\x0'){
+        pddl_plan_file_strips_t plan;
+        int ret = pddlPlanFileStripsInit(&plan, &uc.strips, C.plan_file_path,
+                                         &C.err);
+        if (ret == 0){
+            for (int i = 0; i < plan.state_size; ++i)
+                checkUsefulAtomsState(plan.state + i, &uc);
+            pddlPlanFileStripsFree(&plan);
+        }else{
+            pddlErrClear(&C.err);
+        }
+    }
+
+    pddlGroundAtomsFree(&uc.useful);
+    pddlGroundAtomsFree(&uc.useful2);
+    liftedHeursFree(&uc.hs);
+    pddlGroundAtomsFree(&uc.gatoms);
+    pddlStripsFree(&uc.strips);
+}
+
+/*
+ * With unit costs, on the states of a walk and along the plan (STRIPS
+ * tasks only): the useful atoms of lifted hFF-add and hFF-max do not
+ * change the h-value, are cleared first and are the same in repeated
+ * calls; they are neither in the state nor static; they contain every
+ * goal atom not in the state; they exist iff the state is neither a dead
+ * end nor a goal state; and some applicable operator adds one (without
+ * negative preconditions). Lifted h^max and h^add give no useful atoms.
+ */
+TEST(lifted_heur_useful_atoms_unit_cost, pddl_unit_cost)
+{
+    usefulAtoms();
+}
+
+/*
+ * The same as lifted_heur_useful_atoms_unit_cost, with action costs.
+ */
+TEST(lifted_heur_useful_atoms_cost, lifted_heur_cost)
+{
+    usefulAtoms();
+}
+
+/** Lifted heuristics of the pddl_lifted_heur_t layer */
+#define LAYER_HEUR_SIZE 7
+
+struct layer_check {
+    pddl_lifted_heur_t *h[LAYER_HEUR_SIZE];
+    /** True for the heuristics providing useful atoms */
+    pddl_bool_t is_ff[LAYER_HEUR_SIZE];
+    pddl_ground_atoms_t useful;
+};
+typedef struct layer_check layer_check_t;
+
+static void layerCheckState(const pddl_iset_t *state,
+                            const pddl_ground_atoms_t *gatoms,
+                            int goal,
+                            void *ud)
+{
+    layer_check_t *lc = ud;
+    for (int hi = 0; hi < LAYER_HEUR_SIZE; ++hi){
+        pddl_lifted_heur_t *h = lc->h[hi];
+        pddl_num_t v = pddlLiftedHeurEstimate(h, state, gatoms);
+        fillGarbageAtoms(&lc->useful, gatoms);
+        pddl_num_t v2 = pddlLiftedHeurEstimateUsefulAtoms(h, state, gatoms,
+                                                          &lc->useful);
+        assert(heurValueEq(&v, &v2));
+        if (!lc->is_ff[hi]){
+            assert(pddlGroundAtomsSize(&lc->useful) == 0);
+        }else if (goal >= 0){
+            pddl_bool_t has_useful = pddlGroundAtomsSize(&lc->useful) > 0;
+            assert(has_useful == (!pddlNumIsPosInf(&v) && goal == 0));
+        }
+    }
+}
+
+/*
+ * pddlLiftedHeurEstimateUsefulAtoms() on the states of the lifted walk
+ * (numeric tasks included): only lifted h^FF provides useful atoms, the
+ * value equals pddlLiftedHeurEstimate(), the useful atoms of all other
+ * heuristics are empty (cleared first), and those of h^FF exist iff the
+ * state is neither a dead end nor a goal state.
+ */
+TEST(lifted_heur_useful_atoms_layer, lifted_heur_cost)
+{
+    layer_check_t lc;
+    lc.h[0] = pddlLiftedHeurBlind();
+    lc.h[1] = pddlLiftedHeurHMax(&C.pddl, &C.err);
+    lc.h[2] = pddlLiftedHeurHAdd(&C.pddl, &C.err);
+    lc.h[3] = pddlLiftedHeurGaifmanMax(&C.pddl, pddl_false, &C.err);
+    lc.h[4] = pddlLiftedHeurGaifmanAdd(&C.pddl, &C.err);
+    lc.h[5] = pddlLiftedHeurHFFMax(&C.pddl, &C.err);
+    lc.h[6] = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+    for (int hi = 0; hi < LAYER_HEUR_SIZE; ++hi){
+        assert(lc.h[hi] != NULL);
+        lc.is_ff[hi] = (hi >= 5);
+        assert(pddlLiftedHeurProvidesUsefulAtoms(lc.h[hi]) == lc.is_ff[hi]);
+    }
+    pddlGroundAtomsInit(&lc.useful);
+
+    forEachLiftedWalkState(layerCheckState, &lc);
+
+    pddlGroundAtomsFree(&lc.useful);
+    for (int hi = 0; hi < LAYER_HEUR_SIZE; ++hi)
+        pddlLiftedHeurDel(lc.h[hi]);
+}
+
+/*
+ * pddlGroundAtomsClear(): the set is empty afterwards, the cleared atoms
+ * are not found, and new atoms get IDs from 0 again.
+ */
+TEST_ONCE(ground_atoms_clear)
+{
+    pddl_ground_atoms_t ga;
+    pddlGroundAtomsInit(&ga);
+    int arg[2] = { 1, 2 };
+    for (int i = 0; i < 100; ++i){
+        arg[0] = i;
+        const pddl_ground_atom_t *a = pddlGroundAtomsAddPred(&ga, 3, arg, 2);
+        assert(a->id == i);
+    }
+    assert(pddlGroundAtomsSize(&ga) == 100);
+
+    pddlGroundAtomsClear(&ga);
+    assert(pddlGroundAtomsSize(&ga) == 0);
+    for (int i = 0; i < 100; ++i){
+        arg[0] = i;
+        assert(pddlGroundAtomsFindPred(&ga, 3, arg, 2) == NULL);
+    }
+
+    arg[0] = 50;
+    const pddl_ground_atom_t *a = pddlGroundAtomsAddPred(&ga, 3, arg, 2);
+    assert(a->id == 0);
+    assert(a->pred == 3 && a->arity == 2);
+    assert(a->arg[0] == 50 && a->arg[1] == 2);
+    a = pddlGroundAtomsAddPred(&ga, 4, NULL, 0);
+    assert(a->id == 1);
+    assert(pddlGroundAtomsSize(&ga) == 2);
+    assert(pddlGroundAtomsFindPred(&ga, 3, arg, 2) != NULL);
+
+    // Clearing an empty set does nothing
+    pddlGroundAtomsClear(&ga);
+    pddlGroundAtomsClear(&ga);
+    assert(pddlGroundAtomsSize(&ga) == 0);
+    pddlGroundAtomsFree(&ga);
+}
+
+/** Adds the atom NAME(ARG1, ARG2) (args can be NULL) of PDDL to GA and
+ *  returns its ID */
+static int addNamedAtom(pddl_ground_atoms_t *ga,
+                        const pddl_t *pddl,
+                        const char *name,
+                        const char *arg1,
+                        const char *arg2)
+{
+    int pred = pddlPredsGet(&pddl->pred, name);
+    assert(pred >= 0);
+    int arg[2];
+    int arity = 0;
+    if (arg1 != NULL){
+        arg[arity] = pddlObjsGet(&pddl->obj, arg1);
+        assert(arg[arity] >= 0);
+        ++arity;
+    }
+    if (arg2 != NULL){
+        arg[arity] = pddlObjsGet(&pddl->obj, arg2);
+        assert(arg[arity] >= 0);
+        ++arity;
+    }
+    assert(arity == pddl->pred.pred[pred].arity);
+    return pddlGroundAtomsAddPred(ga, pred, arg, arity)->id;
+}
+
+/** Checks that the useful atoms of H in STATE are exactly the atoms
+ *  EXPECTED (IDs of GA); EXPECTED_SIZE is their number */
+static void assertUsefulAtoms(pddl_lifted_heur_relaxed_t *h,
+                              const pddl_iset_t *state,
+                              const pddl_ground_atoms_t *ga,
+                              const int *expected,
+                              int expected_size,
+                              pddl_bool_t dead_end)
+{
+    pddl_ground_atoms_t useful;
+    pddlGroundAtomsInit(&useful);
+    pddl_num_t v = pddlLiftedHeurRelaxedEvalState(h, state, ga, &useful);
+    assert(pddlNumIsPosInf(&v) == dead_end);
+    assert(pddlGroundAtomsSize(&useful) == expected_size);
+    for (int i = 0; i < expected_size; ++i){
+        const pddl_ground_atom_t *a = pddlGroundAtomsGetConst(ga,
+                                                              expected[i]);
+        assert(pddlGroundAtomsFindPred(&useful, a->pred, a->arg,
+                                       a->arity) != NULL);
+    }
+    pddlGroundAtomsFree(&useful);
+}
+
+/*
+ * The exact useful atoms of lifted hFF-add and hFF-max on a small task
+ * with a conditional effect (marked) and a zero-cost action with an empty
+ * precondition (switch adding on): the atoms added by the relaxed plan
+ * and not in the state, including the condition of the conditional
+ * effect; on is not useful if it holds in the state (although it is
+ * derived from the static facts only); none on a dead end and in a goal
+ * state.
+ */
+TEST_ONCE(lifted_heur_useful_atoms_exact)
+{
+    pddlErrInit(&C.err);
+    pddl_t pddl;
+    loadTask(&pddl, "various/useful-atoms/p01");
+    assert(!pddlIsUnitCost(&pddl));
+
+    pddl_ground_atoms_t ga;
+    pddlGroundAtomsInit(&ga);
+    int at_l1 = addNamedAtom(&ga, &pddl, "at", "l1", NULL);
+    int at_l2 = addNamedAtom(&ga, &pddl, "at", "l2", NULL);
+    int at_l3 = addNamedAtom(&ga, &pddl, "at", "l3", NULL);
+    int visited_l2 = addNamedAtom(&ga, &pddl, "visited", "l2", NULL);
+    int visited_l3 = addNamedAtom(&ga, &pddl, "visited", "l3", NULL);
+    int marked_l2 = addNamedAtom(&ga, &pddl, "marked", "l2", NULL);
+    int on = addNamedAtom(&ga, &pddl, "on", NULL, NULL);
+
+    pddl_lifted_heur_relaxed_t h[2];
+    int ret = pddlLiftedHFFAddInit(h + 0, &pddl, &C.err);
+    assertOK(ret);
+    ret = pddlLiftedHFFMaxInit(h + 1, &pddl, &C.err);
+    assertOK(ret);
+
+    for (int hi = 0; hi < 2; ++hi){
+        PDDL_ISET(state);
+
+        // The initial state
+        pddlISetAdd(&state, at_l1);
+        int exp1[] = { at_l2, visited_l3, marked_l2, on };
+        assertUsefulAtoms(h + hi, &state, &ga, exp1, 4, pddl_false);
+
+        // on holds, so it is not useful
+        pddlISetAdd(&state, on);
+        int exp2[] = { at_l2, visited_l3, marked_l2 };
+        assertUsefulAtoms(h + hi, &state, &ga, exp2, 3, pddl_false);
+
+        // marked l2 is unreachable from l2
+        pddlISetClear(&state);
+        pddlISetAdd(&state, at_l2);
+        pddlISetAdd(&state, visited_l2);
+        assertUsefulAtoms(h + hi, &state, &ga, NULL, 0, pddl_true);
+
+        // A goal state
+        pddlISetClear(&state);
+        pddlISetAdd(&state, at_l3);
+        pddlISetAdd(&state, visited_l3);
+        pddlISetAdd(&state, marked_l2);
+        assertUsefulAtoms(h + hi, &state, &ga, NULL, 0, pddl_false);
+
+        pddlISetFree(&state);
+        pddlLiftedHeurRelaxedFree(h + hi);
+    }
+
+    pddlGroundAtomsFree(&ga);
     pddlFree(&pddl);
 }
