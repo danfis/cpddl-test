@@ -1733,45 +1733,392 @@ TEST_ONCE(search_backend_fdr_pref_ops_invalid)
     pddlFDRFree(&fdr);
 }
 
+/**
+ * Parses the line LINE written by state_write() of the PDDL backend, i.e.,
+ * ground atoms "(pred obj ...)" optionally followed by "|" and the
+ * numeric state, into the atoms of GA (names of PDDL) and the set STATE
+ * of their IDs.
+ */
+static void parseLiftedState(const char *line,
+                             const pddl_t *pddl,
+                             pddl_ground_atoms_t *ga,
+                             pddl_iset_t *state)
+{
+    pddlISetClear(state);
+    int len = strlen(line);
+    char *buf = PDDL_ALLOC_ARR(char, len + 1);
+    int *arg = PDDL_ALLOC_ARR(int, len + 1);
+    for (const char *s = line; *s != '\0' && *s != '|'; ++s){
+        if (*s != '(')
+            continue;
+        const char *end = strchr(s, ')');
+        assert(end != NULL);
+        int size = end - s - 1;
+        memcpy(buf, s + 1, size);
+        buf[size] = '\0';
+
+        // The tokens are separated by single spaces
+        int pred = -1;
+        int arity = 0;
+        char *tok = buf;
+        while (tok != NULL){
+            char *next = strchr(tok, ' ');
+            if (next != NULL)
+                *next++ = '\0';
+            if (pred < 0){
+                pred = pddlPredsGet(&pddl->pred, tok);
+                assert(pred >= 0);
+            }else{
+                arg[arity] = pddlObjsGet(&pddl->obj, tok);
+                assert(arg[arity] >= 0);
+                ++arity;
+            }
+            tok = next;
+        }
+        assert(arity == pddl->pred.pred[pred].arity);
+        const pddl_ground_atom_t *a;
+        a = pddlGroundAtomsAddPred(ga, pred, arg, arity);
+        pddlISetAdd(state, a->id);
+        s = end;
+    }
+    PDDL_FREE(buf);
+    PDDL_FREE(arg);
+}
+
+/** Loads the stored state ID with the g-value G as CUR of the PDDL backend
+ *  BE and parses it into GA and STATE (see parseLiftedState()) */
+static void loadLiftedState(pddl_search_backend_t *be,
+                            pddl_state_id_t id,
+                            const pddl_num_t *g,
+                            const pddl_t *pddl,
+                            pddl_ground_atoms_t *ga,
+                            pddl_iset_t *state,
+                            pddl_err_t *err)
+{
+    pddl_search_space_node_t n = nodeNum(id, g);
+    int ret = BE_LOAD_STATE(be, &n, err);
+    assert(ret == 0);
+    char *str = stateStr(be, err);
+    parseLiftedState(str, pddl, ga, state);
+    PDDL_FREE(str);
+}
+
+/** Maximal number of expanded states in checkLiftedPrefOps() */
+#define LIFTED_PREF_EXPANSIONS 20
+
+/**
+ * Creates the PDDL backend from CFG and expands at most
+ * LIFTED_PREF_EXPANSIONS stored states in the order of their IDs, storing
+ * all their successors, with the calls of ORDER (see enum pref_order).
+ * For every successor, succ_is_preferred() must be true iff the successor
+ * state contains a useful atom of the expanded state according to the
+ * lifted heuristic REF (none if REF is NULL). This is the definition,
+ * because useful atoms are never in the expanded state. The states are
+ * read through state_write(), and succ_is_preferred() is asked twice
+ * before succ_insert(), after it, and after the successor is loaded.
+ * Returns false if the backend cannot be created.
+ */
+static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
+                                      pddl_lifted_heur_t *ref,
+                                      int order,
+                                      pddl_err_t *err)
+{
+    pddl_search_backend_t *be = pddlSearchBackendNew(cfg, err);
+    if (be == NULL){
+        assert(pddlErrIsSet(err));
+        pddlErrClear(err);
+        return pddl_false;
+    }
+    // The separate slot of the preferred-operator heuristic is not
+    // reported
+    assert(BE_HEUR_ID(be) == (cfg->pddl.heur != NULL ? 0 : -1));
+    assert(BE_HEUR_TB_SIZE(be) == cfg->pddl.tb_heurs_size);
+    for (int i = 0; i < cfg->pddl.tb_heurs_size; ++i)
+        assert(BE_HEUR_TB_ID(be, i) == 1 + i);
+
+    const pddl_t *pddl = cfg->pddl.task;
+    pddl_ground_atoms_t ga, useful;
+    pddlGroundAtomsInit(&ga);
+    pddlGroundAtomsInit(&useful);
+    PDDL_ISET(exp_state);
+    PDDL_ISET(succ_state);
+    int alloc = 64;
+    pddl_num_t *g = PDDL_ALLOC_ARR(pddl_num_t, alloc);
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    int ret = BE_INSERT_INIT(be, &id, g + 0, &is_new, &is_dead_end, err);
+    assert(ret == 0 && id == 0 && is_new);
+    int num_states = (is_dead_end ? 0 : 1);
+
+    for (int p = 0; p < num_states && p < LIFTED_PREF_EXPANSIONS; ++p){
+        loadLiftedState(be, p, g + p, pddl, &ga, &exp_state, err);
+        pddlGroundAtomsClear(&useful);
+        if (ref != NULL)
+            pddlLiftedHeurEstimateUsefulAtoms(ref, &exp_state, &ga, &useful);
+
+        if (order == PREF_ORDER_HEUR_BEFORE)
+            stateHeurAll(be, err);
+        ret = BE_EXPAND(be, err);
+        assert(ret == 0 || ret == 1);
+        if (order == PREF_ORDER_HEUR_AFTER)
+            stateHeurAll(be, err);
+
+        for (int si = 0; (ret = BE_SUCC_NEXT(be, err)) == 0; ++si){
+            if (order == PREF_ORDER_INTERLEAVE && si == 0){
+                int other = (p > 0 ? p - 1 : 0);
+                pddl_search_space_node_t on = nodeNum(other, g + other);
+                int r = BE_LOAD_STATE(be, &on, err);
+                assert(r == 0);
+                stateHeurAll(be, err);
+            }
+
+            pddl_bool_t pref = isPreferred(be, err);
+            assert(isPreferred(be, err) == pref);
+
+            pddl_num_t sg;
+            int r = BE_SUCC_G(be, &sg, err);
+            assert(r == 0);
+            r = BE_SUCC_INSERT(be, &id, &is_new, err);
+            assert(r == 0);
+            if (is_new){
+                assert(id == (pddl_state_id_t)num_states);
+                if (num_states == alloc){
+                    alloc *= 2;
+                    g = PDDL_REALLOC_ARR(g, pddl_num_t, alloc);
+                }
+                pddlNumSet(g + num_states++, &sg);
+            }
+            assert(isPreferred(be, err) == pref);
+            assert(isPreferred(be, err) == pref);
+
+            // The successor state contains a useful atom iff SUCC is
+            // preferred
+            loadLiftedState(be, id, &sg, pddl, &ga, &succ_state, err);
+            pddl_bool_t exp_pref = pddl_false;
+            for (int i = 0; i < pddlGroundAtomsSize(&useful); ++i){
+                const pddl_ground_atom_t *u;
+                u = pddlGroundAtomsGetConst(&useful, i);
+                assert(!pddlIsPredStatic(pddl, u->pred));
+                const pddl_ground_atom_t *a;
+                a = pddlGroundAtomsFindPred(&ga, u->pred, u->arg, u->arity);
+                if (a != NULL && pddlISetIn(a->id, &succ_state)){
+                    exp_pref = pddl_true;
+                    break;
+                }
+            }
+            assert(pref == exp_pref);
+            assert(isPreferred(be, err) == pref);
+            assert(isPreferred(be, err) == pref);
+        }
+        assert(ret == 1);
+    }
+
+    pddlISetFree(&exp_state);
+    pddlISetFree(&succ_state);
+    pddlGroundAtomsFree(&ga);
+    pddlGroundAtomsFree(&useful);
+    PDDL_FREE(g);
+    BE_DEL(be);
+    return pddl_true;
+}
+
 /*
- * The PDDL backend does not provide preferred operators yet: no successor
- * of the first expanded states is preferred.
+ * succ_is_preferred() of the PDDL backend on the first expanded states of
+ * the task: without a preferred-operator heuristic, no successor is
+ * preferred; with lifted hFF-add as a separate object, as the main
+ * heuristic, or as a tie-breaking heuristic, a successor is preferred iff
+ * it contains a useful atom of the expanded state according to another
+ * lifted hFF-add. The answers do not depend on whether and when
+ * state_heur() is called, on load_state() and state_heur() of other
+ * states during the iteration, or on succ_insert(). The separate
+ * preferred-operator heuristic is not reported among the heuristics of
+ * the backend, and a heuristic without useful atoms is rejected.
  */
 TEST(search_backend_pddl_pref_ops, lifted_search)
 {
-    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.pddl.task = &C.pddl;
-    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
-    if (be == NULL){
-        assert(pddlErrIsSet(&C.err));
+    pddl_lifted_heur_t *ref = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+    if (ref == NULL){
         pddlErrClear(&C.err);
         return;
     }
 
+    for (int order = 0; order < PREF_ORDER_SIZE; ++order){
+        // No preferred-operator heuristic
+        pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+        cfg.pddl.task = &C.pddl;
+        pddl_lifted_heur_t *hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+        assert(hff != NULL);
+        cfg.pddl.heur = hff;
+        pddl_bool_t ok = checkLiftedPrefOps(&cfg, NULL, order, &C.err);
+        pddlLiftedHeurDel(hff);
+        if (!ok)
+            break;
+
+        // A separate preferred-operator heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.pddl.task = &C.pddl;
+        pddl_lifted_heur_t *blind = pddlLiftedHeurBlind();
+        hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+        cfg.pddl.heur = blind;
+        cfg.pddl.pref_heur = hff;
+        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        assert(ok);
+        pddlLiftedHeurDel(blind);
+        pddlLiftedHeurDel(hff);
+
+        // The main heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.pddl.task = &C.pddl;
+        hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+        cfg.pddl.heur = hff;
+        cfg.pddl.pref_heur = hff;
+        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        assert(ok);
+        pddlLiftedHeurDel(hff);
+
+        // A tie-breaking heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.pddl.task = &C.pddl;
+        blind = pddlLiftedHeurBlind();
+        pddl_lifted_heur_t *hmax = pddlLiftedHeurHMax(&C.pddl, &C.err);
+        assert(hmax != NULL);
+        hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
+        cfg.pddl.heur = blind;
+        cfg.pddl.tb_heurs[0] = hmax;
+        cfg.pddl.tb_heurs[1] = hff;
+        cfg.pddl.tb_heurs_size = 2;
+        cfg.pddl.pref_heur = hff;
+        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        assert(ok);
+        pddlLiftedHeurDel(blind);
+        pddlLiftedHeurDel(hmax);
+        pddlLiftedHeurDel(hff);
+    }
+
+    // A heuristic without useful atoms is rejected
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    pddl_lifted_heur_t *hmax = pddlLiftedHeurHMax(&C.pddl, &C.err);
+    assert(hmax != NULL);
+    cfg.pddl.pref_heur = hmax;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
+    assert(be == NULL);
+    assert(pddlErrIsSet(&C.err));
+    pddlErrClear(&C.err);
+    pddlLiftedHeurDel(hmax);
+
+    pddlLiftedHeurDel(ref);
+}
+
+/** Loads the task NAME (normalized) into PDDL */
+static void loadTask(pddl_t *pddl, const char *name, pddl_err_t *err)
+{
+    pddl_files_t files;
+    int ret = pddlFiles(&files, "pddl/", name, err);
+    assert(ret == 0);
+    pddl_config_t cfg = PDDL_CONFIG_INIT;
+    cfg.normalize = 1;
+    cfg.force_adl = 1;
+    ret = pddlInit(pddl, files.domain_pddl, files.problem_pddl, &cfg, err);
+    assert(ret == 0);
+}
+
+/** Moves to the next successor, inserts it, loads it, and returns its
+ *  written state (to be freed with PDDL_FREE()); the answer of
+ *  succ_is_preferred() before the load is stored in IS_PREF, and its ID
+ *  and g-value in ID and G */
+static char *nextLifted(pddl_search_backend_t *be,
+                        pddl_bool_t *is_pref,
+                        pddl_state_id_t *id,
+                        pddl_num_t *g,
+                        pddl_err_t *err)
+{
+    int ret = BE_SUCC_NEXT(be, err);
+    assert(ret == 0);
+    *is_pref = isPreferred(be, err);
+    ret = BE_SUCC_G(be, g, err);
+    assert(ret == 0);
+    pddl_bool_t is_new;
+    ret = BE_SUCC_INSERT(be, id, &is_new, err);
+    assert(ret == 0);
+    pddl_search_space_node_t n = nodeNum(*id, g);
+    ret = BE_LOAD_STATE(be, &n, err);
+    assert(ret == 0);
+    return stateStr(be, err);
+}
+
+/*
+ * On a task where the only useful effect of move is conditional: in the
+ * initial state (at l1), the useful atoms are (on) and (marked l2), so
+ * switch is preferred and move l1 l2 is not, because its conditional
+ * effect does not fire there; after switch, (at l1) (on), the only
+ * successor, move l1 l2, is preferred.
+ */
+TEST_ONCE(search_backend_pddl_pref_ops_cond_eff)
+{
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_t pddl;
+    loadTask(&pddl, "various/pref-cond-eff/p01", &err);
+    pddl_lifted_heur_t *hff = pddlLiftedHeurHFFAdd(&pddl, &err);
+    assert(hff != NULL);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &pddl;
+    cfg.pddl.heur = hff;
+    cfg.pddl.pref_heur = hff;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
+    assert(be != NULL);
+
     pddl_state_id_t id;
     pddl_bool_t is_new, is_dead_end;
-    pddl_num_t g[8];
-    int ret = BE_INSERT_INIT(be, &id, g + 0, &is_new, &is_dead_end, &C.err);
+    pddl_num_t g;
+    int ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
     assert(ret == 0);
-    int num_states = 1;
-    for (int p = 0; p < num_states && p < 8; ++p){
-        pddl_search_space_node_t n = nodeNum(p, g + p);
-        ret = BE_LOAD_STATE(be, &n, &C.err);
-        assert(ret == 0);
-        ret = BE_EXPAND(be, &C.err);
-        assert(ret >= 0);
-        while ((ret = BE_SUCC_NEXT(be, &C.err)) == 0){
-            assert(!isPreferred(be, &C.err));
-            pddl_num_t sg;
-            int r = BE_SUCC_G(be, &sg, &C.err);
-            assert(r == 0);
-            r = BE_SUCC_INSERT(be, &id, &is_new, &C.err);
-            assert(r == 0);
-            assert(!isPreferred(be, &C.err));
-            if (is_new && num_states < 8)
-                pddlNumSet(g + num_states++, &sg);
+    pddl_search_space_node_t n = nodeNum(id, &g);
+    ret = BE_LOAD_STATE(be, &n, &err);
+    assert(ret == 0);
+    assertStateWrite(be, "(at l1)", &err);
+    ret = BE_EXPAND(be, &err);
+    assert(ret == 1);
+
+    pddl_state_id_t switch_id = PDDL_NO_STATE_ID;
+    pddl_num_t switch_g;
+    int num_succs = 0;
+    for (; num_succs < 2; ++num_succs){
+        pddl_bool_t pref;
+        pddl_state_id_t sid;
+        pddl_num_t sg;
+        char *str = nextLifted(be, &pref, &sid, &sg, &err);
+        if (strcmp(str, "(at l1) (on)") == 0){
+            assert(pref);
+            switch_id = sid;
+            switch_g = sg;
+        }else{
+            assert(strcmp(str, "(at l2)") == 0);
+            assert(!pref);
         }
-        assert(ret == 1);
+        PDDL_FREE(str);
     }
+    noNext(be, &err);
+    assert(switch_id != PDDL_NO_STATE_ID);
+
+    n = nodeNum(switch_id, &switch_g);
+    ret = BE_LOAD_STATE(be, &n, &err);
+    assert(ret == 0);
+    ret = BE_EXPAND(be, &err);
+    assert(ret == 1);
+    pddl_bool_t pref;
+    pddl_state_id_t sid;
+    pddl_num_t sg;
+    char *str = nextLifted(be, &pref, &sid, &sg, &err);
+    assert(strcmp(str, "(at l2) (marked l2) (on)") == 0);
+    assert(pref);
+    PDDL_FREE(str);
+    noNext(be, &err);
+
     BE_DEL(be);
+    pddlLiftedHeurDel(hff);
+    pddlFree(&pddl);
 }

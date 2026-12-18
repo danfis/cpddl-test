@@ -1,0 +1,8 @@
+(define (problem pref-cond-eff-01)
+  (:domain pref-cond-eff)
+  (:objects l1 l2 - loc)
+  (:init (at l1)
+         (conn l1 l2)
+         (conn l2 l1))
+  (:goal (marked l2))
+)
