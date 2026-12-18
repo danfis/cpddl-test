@@ -1469,3 +1469,309 @@ TEST(search_backend_pddl_op_pot, lifted_search)
     pddlLiftedHeurDel(blind);
     pddlLiftedHeurDel(blind_tb);
 }
+
+/** Returns the answer of succ_is_preferred() for SUCC */
+static pddl_bool_t isPreferred(pddl_search_backend_t *be, pddl_err_t *err)
+{
+    pddl_bool_t is_pref;
+    int ret = BE_SUCC_IS_PREFERRED(be, &is_pref, err);
+    assert(ret == 0);
+    return is_pref;
+}
+
+/** Evaluates the main and all tie-breaking heuristics of BE on CUR */
+static void stateHeurAll(pddl_search_backend_t *be, pddl_err_t *err)
+{
+    pddl_num_t h;
+    int ret;
+    if (BE_HEUR_ID(be) >= 0){
+        ret = BE_STATE_HEUR(be, BE_HEUR_ID(be), &h, err);
+        assert(ret == 0);
+    }
+    for (int i = 0; i < BE_HEUR_TB_SIZE(be); ++i){
+        ret = BE_STATE_HEUR(be, BE_HEUR_TB_ID(be, i), &h, err);
+        assert(ret == 0);
+    }
+}
+
+/** Maximal number of expanded states in checkPrefOps() */
+#define PREF_EXPANSIONS 30
+
+/** Orders of calls of checkPrefOps() */
+enum pref_order {
+    /** state_heur() is never called */
+    PREF_ORDER_NONE = 0,
+    /** state_heur() of all heuristics before expand() */
+    PREF_ORDER_HEUR_BEFORE,
+    /** state_heur() of all heuristics after expand() */
+    PREF_ORDER_HEUR_AFTER,
+    /** load_state() and state_heur() of another state after the first
+     *  successor of the iteration */
+    PREF_ORDER_INTERLEAVE,
+    PREF_ORDER_SIZE,
+};
+
+/**
+ * Creates the FDR backend from CFG (on C.fdr) and expands at most
+ * PREF_EXPANSIONS stored states in the order of their IDs, storing all
+ * their successors, with the calls of ORDER. For every successor,
+ * succ_is_preferred() must be true iff its operator is a preferred
+ * operator of the expanded state according to the heuristic REF (none if
+ * REF is NULL). It is asked twice before and twice after succ_insert().
+ */
+static void checkPrefOps(const pddl_search_config_t *cfg,
+                         pddl_heur_t *ref,
+                         int order,
+                         pddl_err_t *err)
+{
+    pddl_search_backend_t *be = pddlSearchBackendNew(cfg, err);
+    assert(be != NULL);
+    // The separate slot of the preferred-operator heuristic is not
+    // reported
+    assert(BE_HEUR_ID(be) == (cfg->fdr.heur != NULL ? 0 : -1));
+    assert(BE_HEUR_TB_SIZE(be) == cfg->fdr.tb_heurs_size);
+    for (int i = 0; i < cfg->fdr.tb_heurs_size; ++i)
+        assert(BE_HEUR_TB_ID(be, i) == 1 + i);
+
+    const pddl_fdr_t *fdr = cfg->fdr.task;
+    int var_size = fdr->var.var_size;
+    int alloc = 64;
+    int **state = PDDL_ALLOC_ARR(int *, alloc);
+    pddl_num_t *g = PDDL_ALLOC_ARR(pddl_num_t, alloc);
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    int ret = BE_INSERT_INIT(be, &id, g + 0, &is_new, &is_dead_end, err);
+    assert(ret == 0 && id == 0 && is_new);
+    state[0] = PDDL_ALLOC_ARR(int, var_size);
+    memcpy(state[0], fdr->init, sizeof(int) * var_size);
+    int num_states = 1;
+
+    PDDL_ISET(ref_ops);
+    for (int p = 0; p < num_states && p < PREF_EXPANSIONS; ++p){
+        pddl_search_space_node_t n = nodeNum(p, g + p);
+        ret = BE_LOAD_STATE(be, &n, err);
+        assert(ret == 0);
+        if (order == PREF_ORDER_HEUR_BEFORE)
+            stateHeurAll(be, err);
+        ret = BE_EXPAND(be, err);
+        assert(ret == 0 || ret == 1);
+        if (order == PREF_ORDER_HEUR_AFTER)
+            stateHeurAll(be, err);
+
+        pddlISetClear(&ref_ops);
+        if (ref != NULL)
+            pddlHeurEstimatePrefOps(ref, PDDL_NO_STATE_ID, state[p], &ref_ops);
+
+        for (int si = 0; BE_SUCC_NEXT(be, err) == 0; ++si){
+            int op_id;
+            ret = BE_SUCC_OP_ID(be, &op_id, err);
+            assert(ret == 0);
+            if (order == PREF_ORDER_INTERLEAVE && si == 0){
+                int other = (p > 0 ? p - 1 : 0);
+                pddl_search_space_node_t on = nodeNum(other, g + other);
+                ret = BE_LOAD_STATE(be, &on, err);
+                assert(ret == 0);
+                stateHeurAll(be, err);
+            }
+
+            pddl_bool_t exp_pref = pddlISetIn(op_id, &ref_ops);
+            assert(isPreferred(be, err) == exp_pref);
+            assert(isPreferred(be, err) == exp_pref);
+
+            pddl_num_t sg;
+            ret = BE_SUCC_G(be, &sg, err);
+            assert(ret == 0);
+            ret = BE_SUCC_INSERT(be, &id, &is_new, err);
+            assert(ret == 0);
+            if (is_new){
+                assert(id == (pddl_state_id_t)num_states);
+                if (num_states == alloc){
+                    alloc *= 2;
+                    state = PDDL_REALLOC_ARR(state, int *, alloc);
+                    g = PDDL_REALLOC_ARR(g, pddl_num_t, alloc);
+                }
+                state[num_states] = PDDL_ALLOC_ARR(int, var_size);
+                pddlFDROpApplyOnState(fdr->op.op[op_id], var_size, state[p],
+                                      state[num_states]);
+                pddlNumSet(g + num_states, &sg);
+                ++num_states;
+            }
+
+            assert(isPreferred(be, err) == exp_pref);
+            assert(isPreferred(be, err) == exp_pref);
+        }
+    }
+
+    pddlISetFree(&ref_ops);
+    for (int i = 0; i < num_states; ++i)
+        PDDL_FREE(state[i]);
+    PDDL_FREE(state);
+    PDDL_FREE(g);
+    BE_DEL(be);
+}
+
+/*
+ * succ_is_preferred() of the FDR backend on the first expanded states of
+ * the task: without a preferred-operator heuristic, no successor is
+ * preferred; with h^FF as a separate object, as the main heuristic, or as
+ * a tie-breaking heuristic, a successor is preferred iff its operator is
+ * a preferred operator of the expanded state according to another h^FF.
+ * The answers do not depend on whether and when state_heur() is called,
+ * on load_state() and state_heur() of another state in the middle of the
+ * iteration, or on succ_insert(). The separate preferred-operator
+ * heuristic is not reported among the heuristics of the backend.
+ */
+TEST(search_backend_fdr_pref_ops, fdr)
+{
+    pddl_heur_t *ref = pddlHeurHFF(&C.fdr, &C.err);
+    if (ref == NULL){
+        pddlErrClear(&C.err);
+        return;
+    }
+
+    for (int order = 0; order < PREF_ORDER_SIZE; ++order){
+        // No preferred-operator heuristic
+        pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &C.fdr;
+        pddl_heur_t *hff = pddlHeurHFF(&C.fdr, &C.err);
+        cfg.fdr.heur = hff;
+        checkPrefOps(&cfg, NULL, order, &C.err);
+        pddlHeurDel(hff);
+
+        // A separate preferred-operator heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &C.fdr;
+        pddl_heur_t *blind = pddlHeurBlind();
+        hff = pddlHeurHFF(&C.fdr, &C.err);
+        cfg.fdr.heur = blind;
+        cfg.fdr.pref_heur = hff;
+        checkPrefOps(&cfg, ref, order, &C.err);
+        pddlHeurDel(blind);
+        pddlHeurDel(hff);
+
+        // The main heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &C.fdr;
+        hff = pddlHeurHFF(&C.fdr, &C.err);
+        cfg.fdr.heur = hff;
+        cfg.fdr.pref_heur = hff;
+        checkPrefOps(&cfg, ref, order, &C.err);
+        pddlHeurDel(hff);
+
+        // A tie-breaking heuristic
+        cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
+        cfg.fdr.task = &C.fdr;
+        blind = pddlHeurBlind();
+        pddl_heur_t *gc = pddlHeurGoalCount(&C.fdr, NULL, &C.err);
+        assert(gc != NULL);
+        hff = pddlHeurHFF(&C.fdr, &C.err);
+        cfg.fdr.heur = blind;
+        cfg.fdr.tb_heurs[0] = gc;
+        cfg.fdr.tb_heurs[1] = hff;
+        cfg.fdr.tb_heurs_size = 2;
+        cfg.fdr.pref_heur = hff;
+        checkPrefOps(&cfg, ref, order, &C.err);
+        pddlHeurDel(blind);
+        pddlHeurDel(gc);
+        pddlHeurDel(hff);
+    }
+    pddlHeurDel(ref);
+}
+
+/*
+ * The FDR backend rejects a preferred-operator heuristic that does not
+ * provide preferred operators and an operator-potential one. With h^FF on
+ * the tiny task, all operators x01, x12, y01 form the relaxed plan of the
+ * initial state, so both of its successors are preferred.
+ */
+TEST_ONCE(search_backend_fdr_pref_ops_invalid)
+{
+    pddl_err_t err;
+    pddlErrInit(&err);
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    pddl_heur_t *blind = pddlHeurBlind();
+    cfg.fdr.pref_heur = blind;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &err);
+    assert(be == NULL);
+    assert(pddlErrIsSet(&err));
+    pddlErrClear(&err);
+    pddlHeurDel(blind);
+
+    pddl_heur_t *op_pot = goalCountOpPot(&fdr, &err);
+    cfg.fdr.pref_heur = op_pot;
+    be = pddlSearchBackendNew(&cfg, &err);
+    assert(be == NULL);
+    assert(pddlErrIsSet(&err));
+    pddlErrClear(&err);
+    pddlHeurDel(op_pot);
+
+    pddl_heur_t *hff = pddlHeurHFF(&fdr, &err);
+    assert(hff != NULL);
+    cfg.fdr.pref_heur = hff;
+    be = pddlSearchBackendNew(&cfg, &err);
+    assert(be != NULL);
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    pddl_num_t g;
+    int ret = BE_INSERT_INIT(be, &id, &g, &is_new, &is_dead_end, &err);
+    assert(ret == 0);
+    load(be, id, 0, &err);
+    ret = BE_EXPAND(be, &err);
+    assert(ret == 1);
+    next(be, 0, 1, &err);
+    assert(isPreferred(be, &err));
+    next(be, 2, 2, &err);
+    assert(isPreferred(be, &err));
+    noNext(be, &err);
+    BE_DEL(be);
+    pddlHeurDel(hff);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * The PDDL backend does not provide preferred operators yet: no successor
+ * of the first expanded states is preferred.
+ */
+TEST(search_backend_pddl_pref_ops, lifted_search)
+{
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    pddl_search_backend_t *be = pddlSearchBackendNew(&cfg, &C.err);
+    if (be == NULL){
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        return;
+    }
+
+    pddl_state_id_t id;
+    pddl_bool_t is_new, is_dead_end;
+    pddl_num_t g[8];
+    int ret = BE_INSERT_INIT(be, &id, g + 0, &is_new, &is_dead_end, &C.err);
+    assert(ret == 0);
+    int num_states = 1;
+    for (int p = 0; p < num_states && p < 8; ++p){
+        pddl_search_space_node_t n = nodeNum(p, g + p);
+        ret = BE_LOAD_STATE(be, &n, &C.err);
+        assert(ret == 0);
+        ret = BE_EXPAND(be, &C.err);
+        assert(ret >= 0);
+        while ((ret = BE_SUCC_NEXT(be, &C.err)) == 0){
+            assert(!isPreferred(be, &C.err));
+            pddl_num_t sg;
+            int r = BE_SUCC_G(be, &sg, &C.err);
+            assert(r == 0);
+            r = BE_SUCC_INSERT(be, &id, &is_new, &C.err);
+            assert(r == 0);
+            assert(!isPreferred(be, &C.err));
+            if (is_new && num_states < 8)
+                pddlNumSet(g + num_states++, &sg);
+        }
+        assert(ret == 1);
+    }
+    BE_DEL(be);
+}
