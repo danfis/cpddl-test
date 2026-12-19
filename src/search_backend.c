@@ -1806,21 +1806,47 @@ static void loadLiftedState(pddl_search_backend_t *be,
 /** Maximal number of expanded states in checkLiftedPrefOps() */
 #define LIFTED_PREF_EXPANSIONS 20
 
+/** Answers of succ_is_preferred() collected by checkLiftedPrefOps() */
+struct lifted_pref_answers {
+    /** The answers in the order in which the successors are generated */
+    pddl_bool_t *pref;
+    int size;
+    int alloc;
+};
+
 /**
  * Creates the PDDL backend from CFG and expands at most
  * LIFTED_PREF_EXPANSIONS stored states in the order of their IDs, storing
  * all their successors, with the calls of ORDER (see enum pref_order).
- * For every successor, succ_is_preferred() must be true iff the successor
- * state contains a useful atom of the expanded state according to the
- * lifted heuristic REF (none if REF is NULL). This is the definition,
- * because useful atoms are never in the expanded state. The states are
- * read through state_write(), and succ_is_preferred() is asked twice
- * before succ_insert(), after it, and after the successor is loaded.
+ * The states are read through state_write(), and succ_is_preferred() is
+ * asked twice before succ_insert(), after it, and after the successor is
+ * loaded.
+ *
+ * If REF is NULL, no successor may be preferred. Otherwise, REF is a
+ * lifted h^FF used to check the properties that hold for every relaxed
+ * plan, because the relaxed plans of the backend and of REF may differ in
+ * tie-breaking:
+ * - a preferred successor contains an atom that is not in the expanded
+ *   state (useful atoms are never in the expanded state);
+ * - on a task without numeric fluents, if REF is finite and positive in
+ *   the expanded state, at least one of its successors is preferred (the
+ *   relaxed plan contains an action applicable in the expanded state, and
+ *   its successor adds a useful atom). On numeric tasks, the relaxation
+ *   ignores the numeric conditions and the numeric part of the relaxed
+ *   plan has no useful atoms, so this does not hold.
+ *
+ * If REC is non-NULL, the answers are appended to it. If BASE is
+ * non-NULL, the answers must be equal to BASE, which was recorded on a
+ * backend creating the same states in the same order. If the initial state
+ * is a dead end (nothing is expanded), all answers of BASE must be false.
+ *
  * Returns false if the backend cannot be created.
  */
 static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
                                       pddl_lifted_heur_t *ref,
                                       int order,
+                                      struct lifted_pref_answers *rec,
+                                      const struct lifted_pref_answers *base,
                                       pddl_err_t *err)
 {
     pddl_search_backend_t *be = pddlSearchBackendNew(cfg, err);
@@ -1837,13 +1863,13 @@ static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
         assert(BE_HEUR_TB_ID(be, i) == 1 + i);
 
     const pddl_t *pddl = cfg->pddl.task;
-    pddl_ground_atoms_t ga, useful;
+    pddl_ground_atoms_t ga;
     pddlGroundAtomsInit(&ga);
-    pddlGroundAtomsInit(&useful);
     PDDL_ISET(exp_state);
     PDDL_ISET(succ_state);
     int alloc = 64;
     pddl_num_t *g = PDDL_ALLOC_ARR(pddl_num_t, alloc);
+    int num_answers = 0;
 
     pddl_state_id_t id;
     pddl_bool_t is_new, is_dead_end;
@@ -1853,9 +1879,12 @@ static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
 
     for (int p = 0; p < num_states && p < LIFTED_PREF_EXPANSIONS; ++p){
         loadLiftedState(be, p, g + p, pddl, &ga, &exp_state, err);
-        pddlGroundAtomsClear(&useful);
-        if (ref != NULL)
-            pddlLiftedHeurEstimateUsefulAtoms(ref, &exp_state, &ga, &useful);
+        pddl_bool_t need_pref = pddl_false;
+        if (ref != NULL && !pddlIsNumeric(pddl)){
+            pddl_num_t h = pddlLiftedHeurEstimate(ref, &exp_state, &ga);
+            need_pref = !pddlNumIsInf(&h) && pddlNumIsPos(&h);
+        }
+        pddl_bool_t has_pref = pddl_false;
 
         if (order == PREF_ORDER_HEUR_BEFORE)
             stateHeurAll(be, err);
@@ -1892,32 +1921,48 @@ static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
             assert(isPreferred(be, err) == pref);
             assert(isPreferred(be, err) == pref);
 
-            // The successor state contains a useful atom iff SUCC is
-            // preferred
             loadLiftedState(be, id, &sg, pddl, &ga, &succ_state, err);
-            pddl_bool_t exp_pref = pddl_false;
-            for (int i = 0; i < pddlGroundAtomsSize(&useful); ++i){
-                const pddl_ground_atom_t *u;
-                u = pddlGroundAtomsGetConst(&useful, i);
-                assert(!pddlIsPredStatic(pddl, u->pred));
-                const pddl_ground_atom_t *a;
-                a = pddlGroundAtomsFindPred(&ga, u->pred, u->arg, u->arity);
-                if (a != NULL && pddlISetIn(a->id, &succ_state)){
-                    exp_pref = pddl_true;
-                    break;
+            if (ref == NULL)
+                assert(!pref);
+            if (pref)
+                assert(!pddlISetIsSubset(&succ_state, &exp_state));
+            has_pref |= pref;
+            assert(isPreferred(be, err) == pref);
+            assert(isPreferred(be, err) == pref);
+
+            if (rec != NULL){
+                if (rec->size == rec->alloc){
+                    rec->alloc = (rec->alloc == 0 ? 64 : 2 * rec->alloc);
+                    rec->pref = PDDL_REALLOC_ARR(rec->pref, pddl_bool_t,
+                                                 rec->alloc);
                 }
+                rec->pref[rec->size++] = pref;
             }
-            assert(pref == exp_pref);
-            assert(isPreferred(be, err) == pref);
-            assert(isPreferred(be, err) == pref);
+            if (base != NULL){
+                assert(num_answers < base->size);
+                assert(base->pref[num_answers] == pref);
+            }
+            ++num_answers;
         }
         assert(ret == 1);
+        if (need_pref)
+            assert(has_pref);
+    }
+
+    if (base != NULL){
+        if (is_dead_end){
+            // The goal is not relaxed reachable from any state reachable
+            // from the initial state, so no successor is preferred
+            for (int i = 0; i < base->size; ++i)
+                assert(!base->pref[i]);
+        }else{
+            assert(num_answers == base->size);
+        }
     }
 
     pddlISetFree(&exp_state);
     pddlISetFree(&succ_state);
     pddlGroundAtomsFree(&ga);
-    pddlGroundAtomsFree(&useful);
     PDDL_FREE(g);
     BE_DEL(be);
     return pddl_true;
@@ -1926,12 +1971,15 @@ static pddl_bool_t checkLiftedPrefOps(const pddl_search_config_t *cfg,
 /*
  * succ_is_preferred() of the PDDL backend on the first expanded states of
  * the task: without a preferred-operator heuristic, no successor is
- * preferred; with lifted hFF-add as a separate object, as the main
- * heuristic, or as a tie-breaking heuristic, a successor is preferred iff
- * it contains a useful atom of the expanded state according to another
- * lifted hFF-add. The answers do not depend on whether and when
+ * preferred. With lifted hFF-add as a separate object, as the main
+ * heuristic, or as a tie-breaking heuristic, the answers are the same in
+ * all three cases, and they do not depend on whether and when
  * state_heur() is called, on load_state() and state_heur() of other
- * states during the iteration, or on succ_insert(). The separate
+ * states during the iteration, or on succ_insert(). They are not compared
+ * with another lifted hFF-add, because its relaxed plans may differ in
+ * tie-breaking. Instead, a preferred successor must contain an atom that
+ * is not in the expanded state, and on non-numeric tasks, a state with a
+ * finite positive hFF-add must have a preferred successor. The separate
  * preferred-operator heuristic is not reported among the heuristics of
  * the backend, and a heuristic without useful atoms is rejected.
  */
@@ -1943,6 +1991,7 @@ TEST(search_backend_pddl_pref_ops, lifted_search)
         return;
     }
 
+    struct lifted_pref_answers base = { 0 };
     for (int order = 0; order < PREF_ORDER_SIZE; ++order){
         // No preferred-operator heuristic
         pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
@@ -1950,19 +1999,25 @@ TEST(search_backend_pddl_pref_ops, lifted_search)
         pddl_lifted_heur_t *hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
         assert(hff != NULL);
         cfg.pddl.heur = hff;
-        pddl_bool_t ok = checkLiftedPrefOps(&cfg, NULL, order, &C.err);
+        pddl_bool_t ok = checkLiftedPrefOps(&cfg, NULL, order, NULL, NULL,
+                                            &C.err);
         pddlLiftedHeurDel(hff);
         if (!ok)
             break;
 
-        // A separate preferred-operator heuristic
+        // A separate preferred-operator heuristic; the first run records
+        // the answers all the other runs are compared with
         cfg = (pddl_search_config_t)PDDL_SEARCH_CONFIG_INIT;
         cfg.pddl.task = &C.pddl;
         pddl_lifted_heur_t *blind = pddlLiftedHeurBlind();
         hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
         cfg.pddl.heur = blind;
         cfg.pddl.pref_heur = hff;
-        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        if (order == 0){
+            ok = checkLiftedPrefOps(&cfg, ref, order, &base, NULL, &C.err);
+        }else{
+            ok = checkLiftedPrefOps(&cfg, ref, order, NULL, &base, &C.err);
+        }
         assert(ok);
         pddlLiftedHeurDel(blind);
         pddlLiftedHeurDel(hff);
@@ -1973,7 +2028,7 @@ TEST(search_backend_pddl_pref_ops, lifted_search)
         hff = pddlLiftedHeurHFFAdd(&C.pddl, &C.err);
         cfg.pddl.heur = hff;
         cfg.pddl.pref_heur = hff;
-        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        ok = checkLiftedPrefOps(&cfg, ref, order, NULL, &base, &C.err);
         assert(ok);
         pddlLiftedHeurDel(hff);
 
@@ -1989,12 +2044,14 @@ TEST(search_backend_pddl_pref_ops, lifted_search)
         cfg.pddl.tb_heurs[1] = hff;
         cfg.pddl.tb_heurs_size = 2;
         cfg.pddl.pref_heur = hff;
-        ok = checkLiftedPrefOps(&cfg, ref, order, &C.err);
+        ok = checkLiftedPrefOps(&cfg, ref, order, NULL, &base, &C.err);
         assert(ok);
         pddlLiftedHeurDel(blind);
         pddlLiftedHeurDel(hmax);
         pddlLiftedHeurDel(hff);
     }
+    if (base.pref != NULL)
+        PDDL_FREE(base.pref);
 
     // A heuristic without useful atoms is rejected
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;

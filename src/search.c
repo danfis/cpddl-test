@@ -15,6 +15,27 @@ static int planCost(const pddl_plan_op_ids_t *plan)
     return plan->cost.val.i;
 }
 
+/**
+ * Asserts the statistics STAT of preferred operators of the search ALG
+ * that ended with STATUS: only PDDL_SEARCH_LAZY_PO boosts (at least once
+ * if it found a goal in a step) and has entries in the preferred open
+ * list (none if it is exhausted).
+ */
+static void checkPOStat(const pddl_search_stat_t *stat,
+                        pddl_search_status_t status,
+                        pddl_search_alg_t alg)
+{
+    if (alg == PDDL_SEARCH_LAZY_PO || alg == PDDL_SEARCH_TRANS_LAZY_PO){
+        if (status == PDDL_SEARCH_FOUND && stat->steps >= 1)
+            assert(stat->boosts >= 1);
+        if (status == PDDL_SEARCH_EXHAUSTED)
+            assert(stat->pref_open == 0);
+    }else{
+        assert(stat->boosts == 0);
+        assert(stat->pref_open == 0);
+    }
+}
+
 /** Extracts the plan of the latest goal of SEARCH both as operator IDs and
  *  as operator names, asserts that both are the same plan and that it is
  *  valid, and returns it in PLAN (initialized here) */
@@ -52,6 +73,9 @@ static void testOptimalSearch(const pddl_search_config_t *cfg)
         ret = pddlSearchStep(search, &C.err);
     }
     pddlSearchLogFullStats(search, &C.err);
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    checkPOStat(&stat, ret, cfg->alg);
     if (ret == PDDL_SEARCH_FOUND){
         pddl_plan_op_ids_t plan;
         extractPlan(search, &C.fdr, &plan);
@@ -78,6 +102,9 @@ static void testGreedySearch(const pddl_search_config_t *cfg)
         ret = pddlSearchStep(search, &C.err);
     }
     pddlSearchLogFullStats(search, &C.err);
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    checkPOStat(&stat, ret, cfg->alg);
     if (ret == PDDL_SEARCH_FOUND){
         pddl_plan_op_ids_t plan;
         extractPlan(search, &C.fdr, &plan);
@@ -103,6 +130,9 @@ static void _searchCfg(pddl_heur_t *heur,
     cfg.fdr.heur = heur;
     cfg.h_weight = h_weight;
     cfg.fdr.succ_gen_tree_order = succ_gen_tree_order;
+    // The main heuristic provides the preferred operators
+    if (search == PDDL_SEARCH_LAZY_PO)
+        cfg.fdr.pref_heur = heur;
     if (search == PDDL_SEARCH_ASTAR){
         testOptimalSearch(&cfg);
     }else{
@@ -139,6 +169,35 @@ TEST(search_gbfs_ff, search)
 TEST(search_lazy_ff, search)
 {
     _search(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_LAZY, 1);
+}
+
+/*
+ * Lazy GBFS with preferred operators of FF (the main heuristic) finds a
+ * valid plan iff the task is solvable; it boosts the preferred open list
+ * at least once if it finds a plan in a step, and the list is empty if it
+ * is exhausted.
+ */
+TEST(search_lazy_po_ff, search)
+{
+    _search(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_LAZY_PO, 1);
+}
+
+/*
+ * The same as search_lazy_po_ff without boosting of the preferred open
+ * list (pddl_search_config_t.pref_boost = 0).
+ */
+TEST(search_lazy_po_ff_boost0, search)
+{
+    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
+    assert(heur != NULL);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &C.fdr;
+    cfg.alg = PDDL_SEARCH_LAZY_PO;
+    cfg.pref_boost = 0;
+    cfg.fdr.heur = heur;
+    cfg.fdr.pref_heur = heur;
+    testGreedySearch(&cfg);
+    pddlHeurDel(heur);
 }
 
 TEST(search_gbfs_add, search)
@@ -228,6 +287,7 @@ static int runSearch(const pddl_search_config_t *cfg,
     while (ret == PDDL_SEARCH_CONT)
         ret = pddlSearchStep(search, &C.err);
     pddlSearchStat(search, stat);
+    checkPOStat(stat, ret, cfg->alg);
 
     int cost = -1;
     if (ret == PDDL_SEARCH_FOUND){
@@ -472,6 +532,7 @@ static pddl_search_status_t runSearchStatus(const pddl_search_config_t *cfg,
     while (ret == PDDL_SEARCH_CONT)
         ret = pddlSearchStep(search, &C.err);
     pddlSearchStat(search, stat);
+    checkPOStat(stat, ret, cfg->alg);
     pddlSearchDel(search);
     pddlHeurDel(heur);
     return ret;
@@ -1793,6 +1854,217 @@ TEST_ONCE(search_dump_tiny_trans_astar)
     assert(stat.dropped_duplicates == 2 && stat.popped_duplicates == 2);
     assert(stat.reopen == 0 && stat.open == 0);
 
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlSearchNew() rejects an algorithm with preferred operators without a
+ * heuristic providing them, a heuristic providing preferred operators with
+ * an algorithm without them, and a negative boost of the preferred open
+ * list.
+ */
+TEST_ONCE(search_po_invalid)
+{
+    pddlErrInit(&C.err);
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_heur_t *hff = pddlHeurHFF(&fdr, &C.err);
+    assert(hff != NULL);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.fdr.heur = hff;
+    pddl_search_alg_t po_algs[2] = { PDDL_SEARCH_LAZY_PO,
+                                     PDDL_SEARCH_TRANS_LAZY_PO };
+    for (int i = 0; i < 2; ++i){
+        cfg.alg = po_algs[i];
+        cfg.fdr.pref_heur = NULL;
+        pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+        assert(search == NULL);
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+
+        cfg.fdr.pref_heur = hff;
+        cfg.pref_boost = -1;
+        search = pddlSearchNew(&cfg, &C.err);
+        assert(search == NULL);
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+
+        cfg.pref_boost = 0;
+        search = pddlSearchNew(&cfg, &C.err);
+        assert(search != NULL);
+        pddlSearchDel(search);
+        cfg.pref_boost = 1000;
+    }
+
+    pddl_search_alg_t algs[3] = { PDDL_SEARCH_LAZY, PDDL_SEARCH_TRANS_LAZY,
+                                  PDDL_SEARCH_GBFS };
+    for (int i = 0; i < 3; ++i){
+        cfg.alg = algs[i];
+        cfg.fdr.pref_heur = hff;
+        pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+        assert(search == NULL);
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+    }
+
+    pddlHeurDel(hff);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * Builds the detour task of the tests of preferred operators: the variable
+ * x in {0, 1, 2, 3}, the initial state x = 0, the goal x = 2, and the
+ * operators x03 (ID 0, a detour into a dead end), x01 (ID 1), and x12
+ * (ID 2), all with cost 1. h^FF of the initial state is 2 and its
+ * preferred operators are x01 and x12, so x03, which generates the first
+ * successor, is not preferred.
+ */
+static void detourTaskInit(pddl_fdr_t *fdr)
+{
+    memset(fdr, 0, sizeof(*fdr));
+    pddlFDRVarsAdd(&fdr->var, 4);
+    fdr->init = PDDL_ZALLOC_ARR(int, 1);
+    pddlFDROpsInit(&fdr->op);
+    tinyAddOp(fdr, "x03", 1, (int[]){ 0, 0, TINY_END },
+              (int[]){ 0, 3, TINY_END });
+    tinyAddOp(fdr, "x01", 1, (int[]){ 0, 0, TINY_END },
+              (int[]){ 0, 1, TINY_END });
+    tinyAddOp(fdr, "x12", 1, (int[]){ 0, 1, TINY_END },
+              (int[]){ 0, 2, TINY_END });
+    pddlFDRPartStateInit(&fdr->goal);
+    tinySetPartState(&fdr->goal, (int[]){ 0, 2, TINY_END });
+}
+
+/** Performs the init step (if INIT) or one step of SEARCH and asserts
+ *  that it returns ST and that the statistics of preferred operators are
+ *  BOOSTS and PREF_OPEN */
+static void stepAssertPO(pddl_search_t *search,
+                         pddl_bool_t init,
+                         pddl_search_status_t st,
+                         size_t boosts,
+                         size_t pref_open)
+{
+    pddl_search_status_t ret;
+    if (init){
+        ret = pddlSearchInitStep(search, &C.err);
+    }else{
+        ret = pddlSearchStep(search, &C.err);
+    }
+    assert(ret == st);
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.boosts == boosts);
+    assert(stat.pref_open == pref_open);
+}
+
+/** Creates the search ALG on the detour task FDR with h^FF as the main
+ *  heuristic, which also provides the preferred operators of the
+ *  algorithms with preferred operators; *HEUR must be deleted after the
+ *  search */
+static pddl_search_t *detourSearchNew(const pddl_fdr_t *fdr,
+                                      pddl_search_alg_t alg,
+                                      pddl_heur_t **heur)
+{
+    *heur = pddlHeurHFF(fdr, &C.err);
+    assert(*heur != NULL);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = fdr;
+    cfg.alg = alg;
+    cfg.fdr.heur = *heur;
+    if (alg == PDDL_SEARCH_LAZY_PO || alg == PDDL_SEARCH_TRANS_LAZY_PO)
+        cfg.fdr.pref_heur = *heur;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+    return search;
+}
+
+/*
+ * On the detour task, lazy GBFS expands the initial state, then the detour
+ * x = 3 (the first successor, no successors), then x = 1, whose successor
+ * is the goal. With preferred operators, the preferred list is boosted at
+ * the first evaluation, so x = 1 (preferred) is expanded right after the
+ * initial state and the detour stays open; it boosts once more at x = 1
+ * (h = 1), and the goal is pushed also onto the preferred list.
+ */
+TEST_ONCE(search_dump_detour_lazy_po)
+{
+    pddlErrInit(&C.err);
+    pddl_fdr_t fdr;
+    detourTaskInit(&fdr);
+
+    pddl_heur_t *heur;
+    pddl_search_t *search = detourSearchNew(&fdr, PDDL_SEARCH_LAZY, &heur);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 0, 0);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed 0\n"
+                       "1 0 1 closed 3\n"
+                       "2 0 1 closed 1\n"
+                       "3 2 2 open 2\n");
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+
+    search = detourSearchNew(&fdr, PDDL_SEARCH_LAZY_PO, &heur);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 1, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 2, 1);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed 0\n"
+                       "1 0 1 open 3\n"
+                       "2 0 1 closed 1\n"
+                       "3 2 2 open 2\n");
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * The same as search_dump_detour_lazy_po for the transition-based lazy
+ * GBFS: without preferred operators, the transition to the detour is
+ * popped first and its state is a dead end; with them, the first boost
+ * happens at the initial state, so the preferred transition to x = 1 is
+ * popped first, and the detour is never stored. The preferred transitions
+ * are counted in .open as well.
+ */
+TEST_ONCE(search_dump_detour_tlazy_po)
+{
+    pddlErrInit(&C.err);
+    pddl_fdr_t fdr;
+    detourTaskInit(&fdr);
+
+    pddl_heur_t *heur;
+    pddl_search_t *search = detourSearchNew(&fdr, PDDL_SEARCH_TRANS_LAZY,
+                                            &heur);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 0, 0);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed 0\n"
+                       "1 0 1 closed 3\n"
+                       "2 0 1 closed 1\n"
+                       "3 2 2 closed 2\n");
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+
+    search = detourSearchNew(&fdr, PDDL_SEARCH_TRANS_LAZY_PO, &heur);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 1, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 2, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 2, 0);
+    assertDump(search, ";; states: 3\n"
+                       "0 -1 0 closed 0\n"
+                       "1 0 1 closed 1\n"
+                       "2 1 2 closed 2\n");
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    // (0, x03), (0, x01) and (1, x12) in the regular list
+    assert(stat.open == 3);
     pddlSearchDel(search);
     pddlHeurDel(heur);
     pddlFDRFree(&fdr);

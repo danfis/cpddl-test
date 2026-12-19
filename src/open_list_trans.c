@@ -83,13 +83,16 @@ static void checkTop(pddl_open_list_trans_t *list, int key_size,
 }
 
 /*
- * Asserts the number of elements and the number of buckets.
+ * Asserts the number of elements and the number of buckets, and that the
+ * list is reported as empty exactly if it has no elements.
  */
 static void checkSize(const pddl_open_list_trans_t *list,
                       size_t size, int num_buckets)
 {
     size_t got_size = pddlOpenListTransSize(list);
     assert(got_size == size);
+    pddl_bool_t empty = pddlOpenListTransIsEmpty(list);
+    assert(empty == (size == 0));
     int got_buckets = pddlOpenListTransNumBuckets(list);
     assert(got_buckets == num_buckets);
 }

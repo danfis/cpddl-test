@@ -211,17 +211,41 @@ static void checkLiftedTransStat(const pddl_search_stat_t *stat,
         assert(stat->open == 0);
         assert(stat->steps == popped + 1);
     }
-    if (alg == PDDL_SEARCH_TRANS_LAZY){
+    // Lazy evaluation, also with preferred operators
+    pddl_bool_t lazy = (alg == PDDL_SEARCH_TRANS_LAZY
+                            || alg == PDDL_SEARCH_TRANS_LAZY_PO);
+    if (lazy){
         assert(stat->evaluated <= stat->generated + stat->reopen);
         assert(stat->popped_duplicates == stat->dropped_duplicates);
     }
+    if (alg == PDDL_SEARCH_TRANS_LAZY_PO)
+        assert(stat->pref_open <= stat->open);
     // Eager evaluation by all other algorithms
-    if (alg != PDDL_SEARCH_TRANS_LAZY && stat->steps == 0){
+    if (!lazy && stat->steps == 0){
         assert(stat->evaluated <= 1);
-    }else if (alg != PDDL_SEARCH_TRANS_LAZY){
+    }else if (!lazy){
         assert(stat->evaluated == stat->dead_end + stat->generated
                                     + stat->reopen + stat->popped_duplicates
                                     + stat->open);
+    }
+}
+
+/* Asserts the statistics STAT of preferred operators of the search ALG
+ * that ended with STATUS: only the searches with preferred operators boost
+ * (at least once if they found a goal in a step) and have entries in the
+ * preferred open list (none if they are exhausted) */
+static void checkPOStat(const pddl_search_stat_t *stat,
+                        pddl_search_status_t status,
+                        pddl_search_alg_t alg)
+{
+    if (alg == PDDL_SEARCH_LAZY_PO || alg == PDDL_SEARCH_TRANS_LAZY_PO){
+        if (status == PDDL_SEARCH_FOUND && stat->steps >= 1)
+            assert(stat->boosts >= 1);
+        if (status == PDDL_SEARCH_EXHAUSTED)
+            assert(stat->pref_open == 0);
+    }else{
+        assert(stat->boosts == 0);
+        assert(stat->pref_open == 0);
     }
 }
 
@@ -229,6 +253,7 @@ static void checkLiftedTransStat(const pddl_search_stat_t *stat,
 static pddl_bool_t isTransAlg(pddl_search_alg_t alg)
 {
     return alg == PDDL_SEARCH_TRANS_LAZY
+            || alg == PDDL_SEARCH_TRANS_LAZY_PO
             || alg == PDDL_SEARCH_TRANS_GBFS
             || alg == PDDL_SEARCH_TRANS_ASTAR
             || alg == PDDL_SEARCH_TRANS_WEIGHTED_ASTAR;
@@ -260,6 +285,11 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
     cfg.pddl.enforce_non_decreasing_state_metric
         = enforce_non_decreasing_state_metric;
     cfg.alg = search_alg;
+    // The main heuristic provides the preferred operators
+    if (search_alg == PDDL_SEARCH_LAZY_PO
+            || search_alg == PDDL_SEARCH_TRANS_LAZY_PO){
+        cfg.pddl.pref_heur = heur;
+    }
     //pddlErrLogEnable(&C.err, stdout);
 
     pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
@@ -279,11 +309,14 @@ static void _lifted_search(pddl_lifted_heur_t *heur,
     pddlSearchStat(search, &stat);
     if (st == PDDL_SEARCH_FOUND
             && (search_alg == PDDL_SEARCH_GBFS
-                    || search_alg == PDDL_SEARCH_LAZY)){
+                    || search_alg == PDDL_SEARCH_LAZY
+                    || search_alg == PDDL_SEARCH_LAZY_PO)){
         printf("Expanded: %lu\n", (unsigned long)stat.expanded);
     }
     if (isTransAlg(search_alg) && st != PDDL_SEARCH_ERR)
         checkLiftedTransStat(&stat, st, search_alg);
+    if (st != PDDL_SEARCH_ERR)
+        checkPOStat(&stat, st, search_alg);
 
     switch (st){
     case PDDL_SEARCH_FOUND: {
@@ -427,6 +460,31 @@ TEST(lifted_search_lazy_hff_add_dl, lifted_search_heur)
 {
     _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
                    PDDL_SEARCH_LAZY,
+                   PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
+}
+
+/*
+ * Lifted lazy GBFS with preferred operators of FF (based on h^add, the
+ * main heuristic) finds a valid plan (not cheaper than the optimal one)
+ * iff the task is solvable; it boosts the preferred open list at least
+ * once if it finds a plan in a step.
+ */
+TEST(lifted_search_lazy_po_hff_add_dl, lifted_search_heur)
+{
+    _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
+                   PDDL_SEARCH_LAZY_PO,
+                   PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
+}
+
+/*
+ * Lifted transition-based lazy GBFS with preferred operators of FF: the
+ * same as lifted_search_lazy_po_hff_add_dl, and its statistics satisfy
+ * the identities of checkLiftedTransStat().
+ */
+TEST(lifted_search_trans_lazy_po_hff_add_dl, lifted_search_heur)
+{
+    _lifted_search(pddlLiftedHeurHFFAdd(&C.pddl, &C.err),
+                   PDDL_SEARCH_TRANS_LAZY_PO,
                    PDDL_LIFTED_APP_ACTION_DL, 1, pddl_false);
 }
 
@@ -894,4 +952,168 @@ TEST(lifted_heur_admissible, lifted_search_heur)
                 pddlLiftedHeurGaifmanMax(&C.pddl, pddl_true, &C.err),
                 pddl_true);
     }
+}
+
+/** Writes the state space of SEARCH into a string; the caller frees it */
+static char *dumpStateSpace(pddl_search_t *search)
+{
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    int ret = pddlSearchWriteStateSpace(search, fout, &C.err);
+    assert(ret == 0);
+    long size = ftell(fout);
+    assert(size >= 0);
+    rewind(fout);
+    char *buf = malloc(size + 1);
+    size_t rsize = fread(buf, 1, size, fout);
+    assert(rsize == (size_t)size);
+    buf[size] = '\0';
+    fclose(fout);
+    return buf;
+}
+
+/** Asserts that the state space of SEARCH is written as EXPECTED */
+static void assertDump(pddl_search_t *search, const char *expected)
+{
+    char *dump = dumpStateSpace(search);
+    if (strcmp(dump, expected) != 0){
+        fprintf(stderr, "Unexpected dump:\n%s\nExpected:\n%s\n",
+                dump, expected);
+        fflush(stderr);
+    }
+    assert(strcmp(dump, expected) == 0);
+    free(dump);
+}
+
+/** Performs the init step (if INIT) or one step of SEARCH and asserts
+ *  that it returns ST and that the statistics of preferred operators are
+ *  BOOSTS and PREF_OPEN */
+static void stepAssertPO(pddl_search_t *search,
+                         pddl_bool_t init,
+                         pddl_search_status_t st,
+                         size_t boosts,
+                         size_t pref_open)
+{
+    pddl_search_status_t ret;
+    if (init){
+        ret = pddlSearchInitStep(search, &C.err);
+    }else{
+        ret = pddlSearchStep(search, &C.err);
+    }
+    assert(ret == st);
+    pddl_search_stat_t stat;
+    pddlSearchStat(search, &stat);
+    assert(stat.boosts == boosts);
+    assert(stat.pref_open == pref_open);
+}
+
+/** Lifted detour task with a lifted heuristic */
+struct detour {
+    pddl_t pddl;
+    pddl_lifted_heur_t *heur;
+};
+typedef struct detour detour_t;
+
+/** Loads the detour task (tests/pddl/various/pref-detour) into D and
+ *  creates the search ALG on it with lifted FF (based on h^add) as the
+ *  main heuristic, which also provides the preferred operators of the
+ *  algorithms with preferred operators */
+static pddl_search_t *detourSearchNew(detour_t *d, pddl_search_alg_t alg)
+{
+    pddl_files_t files;
+    int ret = pddlFiles(&files, "pddl/", "various/pref-detour/p01", &C.err);
+    assert(ret == 0);
+    pddl_config_t pcfg = PDDL_CONFIG_INIT;
+    pcfg.normalize = 1;
+    ret = pddlInit(&d->pddl, files.domain_pddl, files.problem_pddl, &pcfg,
+                   &C.err);
+    assert(ret == 0);
+    d->heur = pddlLiftedHeurHFFAdd(&d->pddl, &C.err);
+    assert(d->heur != NULL);
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &d->pddl;
+    cfg.alg = alg;
+    cfg.pddl.heur = d->heur;
+    if (alg == PDDL_SEARCH_LAZY_PO || alg == PDDL_SEARCH_TRANS_LAZY_PO)
+        cfg.pddl.pref_heur = d->heur;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+    return search;
+}
+
+/** Deletes SEARCH and frees D */
+static void detourFree(detour_t *d, pddl_search_t *search)
+{
+    pddlSearchDel(search);
+    pddlLiftedHeurDel(d->heur);
+    pddlFree(&d->pddl);
+}
+
+/*
+ * The lifted counterpart of search_dump_detour_lazy_po (tests/src/search.c)
+ * on tests/pddl/various/pref-detour: lazy GBFS expands (at l0), then the
+ * dead end (at l1), then (at l2), whose successor (at l3) is the goal;
+ * with preferred operators of lifted FF (useful atoms (at l2), (at l3)),
+ * (at l2) is expanded right after (at l0) and (at l1) stays open.
+ */
+TEST_ONCE(lifted_search_detour_lazy_po)
+{
+    pddlErrInit(&C.err);
+    detour_t d;
+    pddl_search_t *search = detourSearchNew(&d, PDDL_SEARCH_LAZY);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 0, 0);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed (at l0)\n"
+                       "1 0 1 closed (at l1)\n"
+                       "2 0 1 closed (at l2)\n"
+                       "3 2 2 open (at l3)\n");
+    detourFree(&d, search);
+
+    search = detourSearchNew(&d, PDDL_SEARCH_LAZY_PO);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 1, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 2, 1);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed (at l0)\n"
+                       "1 0 1 open (at l1)\n"
+                       "2 0 1 closed (at l2)\n"
+                       "3 2 2 open (at l3)\n");
+    detourFree(&d, search);
+}
+
+/*
+ * The lifted counterpart of search_dump_detour_tlazy_po
+ * (tests/src/search.c): the transition-based lazy GBFS stores the dead end
+ * (at l1) first; with preferred operators, the preferred transition to
+ * (at l2) is popped first and (at l1) is never stored.
+ */
+TEST_ONCE(lifted_search_detour_tlazy_po)
+{
+    pddlErrInit(&C.err);
+    detour_t d;
+    pddl_search_t *search = detourSearchNew(&d, PDDL_SEARCH_TRANS_LAZY);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 0, 0);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 0, 0);
+    assertDump(search, ";; states: 4\n"
+                       "0 -1 0 closed (at l0)\n"
+                       "1 0 1 closed (at l1)\n"
+                       "2 0 1 closed (at l2)\n"
+                       "3 2 2 closed (at l3)\n");
+    detourFree(&d, search);
+
+    search = detourSearchNew(&d, PDDL_SEARCH_TRANS_LAZY_PO);
+    stepAssertPO(search, pddl_true, PDDL_SEARCH_CONT, 1, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_CONT, 2, 1);
+    stepAssertPO(search, pddl_false, PDDL_SEARCH_FOUND, 2, 0);
+    assertDump(search, ";; states: 3\n"
+                       "0 -1 0 closed (at l0)\n"
+                       "1 0 1 closed (at l2)\n"
+                       "2 1 2 closed (at l3)\n");
+    detourFree(&d, search);
 }

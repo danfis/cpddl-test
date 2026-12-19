@@ -67,6 +67,9 @@ static int extractPlanCost(pddl_search_t *search)
  *   transition);
  * - lazy evaluation evaluates only the initial state and accepted states,
  *   and drops duplicates only when they are popped;
+ * - only PDDL_SEARCH_TRANS_LAZY_PO boosts (at least once if it found a
+ *   goal in a step) and has entries in the preferred open list (none if
+ *   it is exhausted; they are counted also in .open);
  * - with an infinite bound, eager evaluation (with a main heuristic, by
  *   all algorithms except PDDL_SEARCH_TRANS_LAZY) evaluates the initial
  *   state and every generated successor that is not skipped as a
@@ -99,12 +102,28 @@ static void checkTransStat(const pddl_search_stat_t *stat,
         }
     }
 
-    if (alg == PDDL_SEARCH_TRANS_LAZY){
+    // Lazy evaluation, also with preferred operators
+    pddl_bool_t lazy = (alg == PDDL_SEARCH_TRANS_LAZY
+                            || alg == PDDL_SEARCH_TRANS_LAZY_PO);
+    if (lazy){
         assert(stat->evaluated <= stat->generated + stat->reopen);
         assert(stat->popped_duplicates == stat->dropped_duplicates);
     }
 
-    if (alg != PDDL_SEARCH_TRANS_LAZY && bound_is_inf){
+    // Only the searches with preferred operators boost and use the
+    // preferred open list, which is empty if the search is exhausted
+    if (alg == PDDL_SEARCH_TRANS_LAZY_PO){
+        if (status == PDDL_SEARCH_FOUND && stat->steps >= 1)
+            assert(stat->boosts >= 1);
+        if (status == PDDL_SEARCH_EXHAUSTED)
+            assert(stat->pref_open == 0);
+        assert(stat->pref_open <= stat->open);
+    }else{
+        assert(stat->boosts == 0);
+        assert(stat->pref_open == 0);
+    }
+
+    if (!lazy && bound_is_inf){
         if (stat->steps == 0){
             // The initial state was not expanded
             assert(stat->evaluated <= 1);
@@ -153,8 +172,10 @@ static int runTrans(const pddl_search_config_t *cfg, pddl_search_stat_t *stat)
 /**
  * Runs the transition-based search ALG with the weight H_WEIGHT, the
  * heuristic HEUR, and the tie-breaking heuristic TB_HEUR if not NULL;
- * returns the cost of the found plan (-1 if the search is exhausted) and
- * stores its statistics in STAT. The heuristics are deleted here.
+ * HEUR provides also the preferred operators of
+ * PDDL_SEARCH_TRANS_LAZY_PO. It returns the cost of the found plan (-1 if
+ * the search is exhausted) and stores its statistics in STAT. The
+ * heuristics are deleted here.
  */
 static int transRun(pddl_search_alg_t alg,
                     int h_weight,
@@ -172,6 +193,9 @@ static int transRun(pddl_search_alg_t alg,
         cfg.fdr.tb_heurs[0] = tb_heur;
         cfg.fdr.tb_heurs_size = 1;
     }
+    // The main heuristic provides the preferred operators
+    if (alg == PDDL_SEARCH_TRANS_LAZY_PO)
+        cfg.fdr.pref_heur = heur;
 
     int cost = runTrans(&cfg, stat);
     pddlHeurDel(heur);
@@ -274,6 +298,43 @@ TEST(search_trans_lazy_ff_tb_add, search)
 {
     transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHFF(&C.fdr, &C.err),
                 pddlHeurHAdd(&C.fdr, &C.err));
+}
+
+/*
+ * Transition-based lazy GBFS with preferred operators of FF (the main
+ * heuristic) finds a valid plan (not cheaper than the optimal one) iff the
+ * task is solvable, and its statistics satisfy the identities of
+ * checkTransStat().
+ */
+TEST(search_tlazy_po_ff, search)
+{
+    transGreedy(PDDL_SEARCH_TRANS_LAZY_PO, pddlHeurHFF(&C.fdr, &C.err),
+                NULL);
+}
+
+/*
+ * The same as search_tlazy_po_ff without boosting of the preferred open
+ * list (pddl_search_config_t.pref_boost = 0).
+ */
+TEST(search_tlazy_po_ff_boost0, search)
+{
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &C.fdr;
+    cfg.alg = PDDL_SEARCH_TRANS_LAZY_PO;
+    cfg.pref_boost = 0;
+    cfg.fdr.heur = pddlHeurHFF(&C.fdr, &C.err);
+    assert(cfg.fdr.heur != NULL);
+    cfg.fdr.pref_heur = cfg.fdr.heur;
+    pddl_search_stat_t stat;
+    int cost = runTrans(&cfg, &stat);
+    if (cost >= 0){
+        if (C.optimal_cost >= 0)
+            assert(cost >= C.optimal_cost);
+    }else{
+        assert(C.optimal_cost < 0);
+        printf("Unsolvable\n");
+    }
+    pddlHeurDel(cfg.fdr.heur);
 }
 
 /**

@@ -102,6 +102,18 @@ static void checkTop(pddl_open_list_t *list, int key_size,
 }
 
 /*
+ * Asserts the number of elements, and that the list is reported as empty
+ * exactly if it has no elements.
+ */
+static void checkSize(const pddl_open_list_t *list, size_t size)
+{
+    size_t got_size = pddlOpenListSize(list);
+    assert(got_size == size);
+    pddl_bool_t empty = pddlOpenListIsEmpty(list);
+    assert(empty == (size == 0));
+}
+
+/*
  * Assert that both Top and Pop return -1 (list is empty).
  */
 static void checkEmpty(pddl_open_list_t *list)
@@ -114,6 +126,7 @@ static void checkEmpty(pddl_open_list_t *list)
     assert(ret == -1);
     int num_buckets = pddlOpenListNumBuckets(list);
     assert(num_buckets == 0);
+    checkSize(list, 0);
 }
 
 /*
@@ -242,6 +255,52 @@ TEST_ONCE(open_list_1d)
     }
     checkNumBuckets(list, 10);
     pddlOpenListClear(list);
+    checkEmpty(list);
+
+    pddlOpenListDel(list);
+}
+
+/*
+ * pddlOpenListSize() counts the elements, including those with equal keys
+ * and equal state IDs: it grows with every push, shrinks with every pop,
+ * is not changed by top, and is 0 after clear. pddlOpenListIsEmpty() is
+ * true exactly when the size is 0.
+ */
+TEST_ONCE(open_list_size)
+{
+    pddl_open_list_t *list = pddlOpenListNew(1);
+    checkSize(list, 0);
+
+    int c3[] = {3};
+    int c5[] = {5};
+    pushInt(list, 1, c5, 1);
+    pushInt(list, 1, c3, 2);
+    pushInt(list, 1, c5, 1);
+    pushInt(list, 1, c5, 3);
+    checkSize(list, 4);
+    checkNumBuckets(list, 2);
+    checkTop(list, 1, c3, 2);
+    checkSize(list, 4);
+
+    checkPop(list, 1, c3, 2);
+    checkSize(list, 3);
+    checkPop(list, 1, c5, 1);
+    checkSize(list, 2);
+
+    pddlOpenListClear(list);
+    checkEmpty(list);
+    pushInt(list, 1, c3, 7);
+    checkSize(list, 1);
+    checkPop(list, 1, c3, 7);
+    checkEmpty(list);
+
+    for (int i = 0; i < 1000; ++i){
+        int c[] = {i % 17};
+        pushInt(list, 1, c, (pddl_state_id_t)i);
+        checkSize(list, (size_t)i + 1);
+    }
+    int n = popAllCheckOrder(list, 1);
+    assert(n == 1000);
     checkEmpty(list);
 
     pddlOpenListDel(list);
