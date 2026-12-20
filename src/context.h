@@ -35,8 +35,9 @@ typedef struct context context_t;
 
 extern context_t C;
 
-int validateLiftedPlan(const pddl_lifted_plan_t *plan);
-int validateGroundPlan(const pddl_fdr_t *fdr, const pddl_plan_t *plan);
-int validatePlanSeq(const pddl_fdr_t *fdr, const pddl_ivec_t *plan);
+/** Validates PLAN with VAL against the task's PDDL files; 0 if valid */
+int validatePlanOpNames(const pddl_plan_op_names_t *plan);
+/** Same as validatePlanOpNames() with names of operators from FDR */
+int validatePlanOpIDs(const pddl_fdr_t *fdr, const pddl_plan_op_ids_t *plan);
 
 #endif /* __TEST_CONTEXT_H__ */

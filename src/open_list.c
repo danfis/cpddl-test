@@ -5,59 +5,108 @@
  */
 
 /*
- * Tests of the open list (pddl/open_list.h) with all key types:
- *   PDDL_OPEN_LIST_KEY_INT      -- int keys of size 1, 2 and 3
- *   PDDL_OPEN_LIST_KEY_COST     -- pddl_cost_t keys of size 1 and 2
- *   PDDL_OPEN_LIST_KEY_NUM  -- pddl_num_t keys of size 1 and 2
+ * Tests of the open list (pddl/open_list.h).
  *
  * All tests are TEST_ONCE (not per task).
  * Run with:  cd tests && make && ./test -T _ -s open_list
  */
 
 #include "pddl/open_list.h"
-#include "pddl/cost.h"
 #include "pddl/num.h"
 #include "test.h"
 #include <assert.h>
+#include <limits.h>
+
+#define MAX_KEY 3
 
 /*
- * Pop one element and check that both the key and the state ID match the
- * expected values.  key_size must be <= 3.
+ * Sets KEY to the int values VALS (KEY_SIZE of them).
  */
-static void checkPop(pddl_open_list_t *list, int key_size,
-                     const int *exp_key, pddl_state_id_t exp_id)
+static void setKeyInt(pddl_num_t *key, int key_size, const int *vals)
 {
-    int got_key[3];
+    for (int i = 0; i < key_size; ++i)
+        pddlNumSetInt(key + i, vals[i]);
+}
+
+/*
+ * Pushes ID with the int key VALS.
+ */
+static void pushInt(pddl_open_list_t *list, int key_size,
+                    const int *vals, pddl_state_id_t id)
+{
+    pddl_num_t key[MAX_KEY];
+    setKeyInt(key, key_size, vals);
+    pddlOpenListPush(list, key, id);
+}
+
+/*
+ * Asserts that KEY equals EXP_KEY by numeric value.
+ */
+static void checkKey(const pddl_num_t *key, int key_size,
+                     const pddl_num_t *exp_key)
+{
+    for (int i = 0; i < key_size; ++i)
+        assert(pddlNumCmp(key + i, exp_key + i) == 0);
+}
+
+/*
+ * Pops one element and checks that both the key and the state ID match the
+ * expected values.
+ */
+static void checkPopNum(pddl_open_list_t *list, int key_size,
+                        const pddl_num_t *exp_key, pddl_state_id_t exp_id)
+{
+    pddl_num_t got_key[MAX_KEY];
     pddl_state_id_t got_id;
     int ret = pddlOpenListPop(list, &got_id, got_key);
     assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(got_key[i] == exp_key[i]);
+    checkKey(got_key, key_size, exp_key);
     assert(got_id == exp_id);
 }
 
 /*
- * Peek at the top element (without removing it) and verify key and ID.
+ * Peeks at the top element (without removing it) and checks its key and
+ * state ID.
  */
-static void checkTop(pddl_open_list_t *list, int key_size,
-                     const int *exp_key, pddl_state_id_t exp_id)
+static void checkTopNum(pddl_open_list_t *list, int key_size,
+                        const pddl_num_t *exp_key, pddl_state_id_t exp_id)
 {
-    int got_key[3];
+    pddl_num_t got_key[MAX_KEY];
     pddl_state_id_t got_id;
     int ret = pddlOpenListTop(list, &got_id, got_key);
     assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(got_key[i] == exp_key[i]);
+    checkKey(got_key, key_size, exp_key);
     assert(got_id == exp_id);
+}
+
+/*
+ * checkPopNum() with the int key VALS.
+ */
+static void checkPop(pddl_open_list_t *list, int key_size,
+                     const int *vals, pddl_state_id_t exp_id)
+{
+    pddl_num_t exp_key[MAX_KEY];
+    setKeyInt(exp_key, key_size, vals);
+    checkPopNum(list, key_size, exp_key, exp_id);
+}
+
+/*
+ * checkTopNum() with the int key VALS.
+ */
+static void checkTop(pddl_open_list_t *list, int key_size,
+                     const int *vals, pddl_state_id_t exp_id)
+{
+    pddl_num_t exp_key[MAX_KEY];
+    setKeyInt(exp_key, key_size, vals);
+    checkTopNum(list, key_size, exp_key, exp_id);
 }
 
 /*
  * Assert that both Top and Pop return -1 (list is empty).
- * The buffer is large enough for any key type used in these tests.
  */
 static void checkEmpty(pddl_open_list_t *list)
 {
-    pddl_num_t key[3];
+    pddl_num_t key[MAX_KEY];
     pddl_state_id_t id;
     int ret = pddlOpenListTop(list, &id, key);
     assert(ret == -1);
@@ -81,46 +130,43 @@ static void checkNumBuckets(pddl_open_list_t *list, int exp)
 /*
  * Pop every element from the list and assert that consecutive keys are
  * non-decreasing in lexicographic order.  Returns the total count popped.
- * key_size must be <= 3.
  */
 static int popAllCheckOrder(pddl_open_list_t *list, int key_size)
 {
-    int prev[3] = { 0 };
-    int cur[3];
+    pddl_num_t prev[MAX_KEY];
+    pddl_num_t cur[MAX_KEY];
     pddl_state_id_t id;
     int count = 0;
-    int first = 1;
 
     while (pddlOpenListPop(list, &id, cur) == 0){
-        if (!first){
-            /* Compute lexicographic comparison cur vs prev. */
+        if (count > 0){
             int cmp = 0;
-            for (int i = 0; i < key_size && (cmp = cur[i] - prev[i]) == 0; ++i);
+            for (int i = 0; i < key_size && cmp == 0; ++i)
+                cmp = pddlNumCmp(cur + i, prev + i);
             assert(cmp >= 0);
         }
         for (int i = 0; i < key_size; ++i)
             prev[i] = cur[i];
-        first = 0;
         ++count;
     }
     return count;
 }
 
-
-/* ---------------------------------------------------------------------- */
-/* INT, 1-D key                                                            */
-/* ---------------------------------------------------------------------- */
-
-TEST_ONCE(open_list_int_1d)
+/*
+ * 1-D int keys: Top/Pop on an empty list, Top does not remove, ascending
+ * order, FIFO on equal keys, Clear, INT_MIN/INT_MAX, and many distinct keys
+ * so that buckets are created, emptied and re-created.
+ */
+TEST_ONCE(open_list_1d)
 {
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_INT, 1);
+    pddl_open_list_t *list = pddlOpenListNew(1);
 
     /* empty list: both Top and Pop must return -1 */
     checkEmpty(list);
 
     /* single push then pop */
     int c5[] = {5};
-    pddlOpenListPush(list, c5, 42);
+    pushInt(list, 1, c5, 42);
     checkNumBuckets(list, 1);
     checkTop(list, 1, c5, 42);  /* top does not remove */
     checkTop(list, 1, c5, 42);  /* still there */
@@ -131,7 +177,7 @@ TEST_ONCE(open_list_int_1d)
     int keys[] = {7, 2, 9, 1, 4};
     for (int i = 0; i < 5; ++i){
         int c[] = {keys[i]};
-        pddlOpenListPush(list, c, (pddl_state_id_t)i);
+        pushInt(list, 1, c, (pddl_state_id_t)i);
     }
     checkNumBuckets(list, 5);
     int n = popAllCheckOrder(list, 1);
@@ -140,9 +186,9 @@ TEST_ONCE(open_list_int_1d)
 
     /* FIFO within same key: IDs pushed first must come out first */
     int csame[] = {3};
-    pddlOpenListPush(list, csame, 10);
-    pddlOpenListPush(list, csame, 20);
-    pddlOpenListPush(list, csame, 30);
+    pushInt(list, 1, csame, 10);
+    pushInt(list, 1, csame, 20);
+    pushInt(list, 1, csame, 30);
     checkNumBuckets(list, 1);
     checkPop(list, 1, csame, 10);
     checkNumBuckets(list, 1);
@@ -152,15 +198,15 @@ TEST_ONCE(open_list_int_1d)
     checkEmpty(list);
 
     /* clear: push a few elements, clear, list must be empty */
-    pddlOpenListPush(list, c5, 1);
-    pddlOpenListPush(list, c5, 2);
+    pushInt(list, 1, c5, 1);
+    pushInt(list, 1, c5, 2);
     checkNumBuckets(list, 1);
     pddlOpenListClear(list);
     checkEmpty(list);
 
     /* push after clear works correctly */
     int c1[] = {1};
-    pddlOpenListPush(list, c1, 99);
+    pushInt(list, 1, c1, 99);
     checkPop(list, 1, c1, 99);
     checkEmpty(list);
 
@@ -168,9 +214,9 @@ TEST_ONCE(open_list_int_1d)
     int cmin[] = {INT_MIN};
     int cmax[] = {INT_MAX};
     int czero[] = {0};
-    pddlOpenListPush(list, cmax, 1);
-    pddlOpenListPush(list, czero, 2);
-    pddlOpenListPush(list, cmin, 3);
+    pushInt(list, 1, cmax, 1);
+    pushInt(list, 1, czero, 2);
+    pushInt(list, 1, cmin, 3);
     checkNumBuckets(list, 3);
     checkPop(list, 1, cmin, 3);
     checkPop(list, 1, czero, 2);
@@ -182,7 +228,7 @@ TEST_ONCE(open_list_int_1d)
     for (int round = 0; round < 3; ++round){
         for (int i = 0; i < 100; ++i){
             int c[] = {(i * 37) % 101};
-            pddlOpenListPush(list, c, (pddl_state_id_t)i);
+            pushInt(list, 1, c, (pddl_state_id_t)i);
         }
         /* 37 and 101 are coprime, so all 100 keys are distinct */
         checkNumBuckets(list, 100);
@@ -192,7 +238,7 @@ TEST_ONCE(open_list_int_1d)
     }
     for (int i = 0; i < 100; ++i){
         int c[] = {i % 10};
-        pddlOpenListPush(list, c, (pddl_state_id_t)i);
+        pushInt(list, 1, c, (pddl_state_id_t)i);
     }
     checkNumBuckets(list, 10);
     pddlOpenListClear(list);
@@ -201,22 +247,21 @@ TEST_ONCE(open_list_int_1d)
     pddlOpenListDel(list);
 }
 
-
-/* ---------------------------------------------------------------------- */
-/* INT, 2-D key (primary + one tiebreaker)                                 */
-/* ---------------------------------------------------------------------- */
-
-TEST_ONCE(open_list_int_2d)
+/*
+ * 2-D int keys: the primary key dominates, the secondary key breaks ties,
+ * FIFO on equal keys, Top, a mix with repeated keys, and Clear.
+ */
+TEST_ONCE(open_list_2d)
 {
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_INT, 2);
+    pddl_open_list_t *list = pddlOpenListNew(2);
 
     checkEmpty(list);
 
     /* primary key takes precedence: (3,9) must come before (5,0) */
     int ca[] = {5, 0};
     int cb[] = {3, 9};
-    pddlOpenListPush(list, ca, 1);
-    pddlOpenListPush(list, cb, 2);
+    pushInt(list, 2, ca, 1);
+    pushInt(list, 2, cb, 2);
     checkNumBuckets(list, 2);
     checkPop(list, 2, cb, 2);  /* (3,...) < (5,...) */
     checkPop(list, 2, ca, 1);
@@ -226,9 +271,9 @@ TEST_ONCE(open_list_int_2d)
     int c1[] = {4, 1};
     int c2[] = {4, 5};
     int c3[] = {4, 2};
-    pddlOpenListPush(list, c2, 20);
-    pddlOpenListPush(list, c3, 30);
-    pddlOpenListPush(list, c1, 10);
+    pushInt(list, 2, c2, 20);
+    pushInt(list, 2, c3, 30);
+    pushInt(list, 2, c1, 10);
     checkNumBuckets(list, 3);
     checkPop(list, 2, c1, 10);  /* (4,1) */
     checkPop(list, 2, c3, 30);  /* (4,2) */
@@ -237,9 +282,9 @@ TEST_ONCE(open_list_int_2d)
 
     /* FIFO within identical (key0, key1) */
     int csame[] = {6, 6};
-    pddlOpenListPush(list, csame, 100);
-    pddlOpenListPush(list, csame, 101);
-    pddlOpenListPush(list, csame, 102);
+    pushInt(list, 2, csame, 100);
+    pushInt(list, 2, csame, 101);
+    pushInt(list, 2, csame, 102);
     checkNumBuckets(list, 1);
     checkPop(list, 2, csame, 100);
     checkPop(list, 2, csame, 101);
@@ -248,7 +293,7 @@ TEST_ONCE(open_list_int_2d)
 
     /* top does not remove the element */
     int ct[] = {8, 1};
-    pddlOpenListPush(list, ct, 55);
+    pushInt(list, 2, ct, 55);
     checkTop(list, 2, ct, 55);
     checkTop(list, 2, ct, 55);
     checkPop(list, 2, ct, 55);
@@ -258,37 +303,36 @@ TEST_ONCE(open_list_int_2d)
     int entries[][2] = {{2,5},{1,3},{1,1},{3,0},{2,2},{1,3},{2,2}};
     int n_entries = 7;
     for (int i = 0; i < n_entries; ++i)
-        pddlOpenListPush(list, entries[i], (pddl_state_id_t)i);
+        pushInt(list, 2, entries[i], (pddl_state_id_t)i);
     checkNumBuckets(list, 5);  /* (1,3) and (2,2) are repeated */
     int n = popAllCheckOrder(list, 2);
     assert(n == n_entries);
     checkEmpty(list);
 
     /* clear */
-    pddlOpenListPush(list, ca, 1);
-    pddlOpenListPush(list, cb, 2);
+    pushInt(list, 2, ca, 1);
+    pushInt(list, 2, cb, 2);
     pddlOpenListClear(list);
     checkEmpty(list);
 
     pddlOpenListDel(list);
 }
 
-
-/* ---------------------------------------------------------------------- */
-/* INT, 3-D key: lexicographic ordering                                    */
-/* ---------------------------------------------------------------------- */
-
-TEST_ONCE(open_list_int_3d)
+/*
+ * 3-D int keys: lexicographic ordering on each of the three positions,
+ * FIFO on equal keys, Top, a mix with repeated keys, and Clear.
+ */
+TEST_ONCE(open_list_3d)
 {
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_INT, 3);
+    pddl_open_list_t *list = pddlOpenListNew(3);
 
     checkEmpty(list);
 
     /* primary key dominates: (1,...) < (2,...) */
     int ca[] = {2, 9, 9};
     int cb[] = {1, 0, 0};
-    pddlOpenListPush(list, ca, 1);
-    pddlOpenListPush(list, cb, 2);
+    pushInt(list, 3, ca, 1);
+    pushInt(list, 3, cb, 2);
     checkNumBuckets(list, 2);
     checkPop(list, 3, cb, 2);
     checkPop(list, 3, ca, 1);
@@ -297,8 +341,8 @@ TEST_ONCE(open_list_int_3d)
     /* secondary tiebreaker: equal primary, (5,2,...) < (5,7,...) */
     int c1[] = {5, 2, 9};
     int c2[] = {5, 7, 0};
-    pddlOpenListPush(list, c2, 20);
-    pddlOpenListPush(list, c1, 10);
+    pushInt(list, 3, c2, 20);
+    pushInt(list, 3, c1, 10);
     checkPop(list, 3, c1, 10);
     checkPop(list, 3, c2, 20);
     checkEmpty(list);
@@ -306,17 +350,17 @@ TEST_ONCE(open_list_int_3d)
     /* tertiary tiebreaker: equal primary+secondary, (5,3,1) < (5,3,8) */
     int c3[] = {5, 3, 1};
     int c4[] = {5, 3, 8};
-    pddlOpenListPush(list, c4, 40);
-    pddlOpenListPush(list, c3, 30);
+    pushInt(list, 3, c4, 40);
+    pushInt(list, 3, c3, 30);
     checkPop(list, 3, c3, 30);
     checkPop(list, 3, c4, 40);
     checkEmpty(list);
 
     /* FIFO within identical 3-D key */
     int csame[] = {3, 3, 3};
-    pddlOpenListPush(list, csame, 100);
-    pddlOpenListPush(list, csame, 101);
-    pddlOpenListPush(list, csame, 102);
+    pushInt(list, 3, csame, 100);
+    pushInt(list, 3, csame, 101);
+    pushInt(list, 3, csame, 102);
     checkNumBuckets(list, 1);
     checkPop(list, 3, csame, 100);
     checkPop(list, 3, csame, 101);
@@ -325,7 +369,7 @@ TEST_ONCE(open_list_int_3d)
 
     /* top does not remove */
     int ct[] = {1, 1, 1};
-    pddlOpenListPush(list, ct, 77);
+    pushInt(list, 3, ct, 77);
     checkTop(list, 3, ct, 77);
     checkTop(list, 3, ct, 77);
     checkPop(list, 3, ct, 77);
@@ -339,215 +383,28 @@ TEST_ONCE(open_list_int_3d)
     };
     int n_entries = 12;
     for (int i = 0; i < n_entries; ++i)
-        pddlOpenListPush(list, entries[i], (pddl_state_id_t)i);
+        pushInt(list, 3, entries[i], (pddl_state_id_t)i);
     checkNumBuckets(list, 10);  /* (3,1,2) and (1,5,0) are repeated */
     int n = popAllCheckOrder(list, 3);
     assert(n == n_entries);
     checkEmpty(list);
 
     /* clear */
-    pddlOpenListPush(list, ca, 5);
-    pddlOpenListPush(list, cb, 6);
+    pushInt(list, 3, ca, 5);
+    pushInt(list, 3, cb, 6);
     pddlOpenListClear(list);
     checkEmpty(list);
 
     pddlOpenListDel(list);
 }
 
-
-/* ---------------------------------------------------------------------- */
-/* COST keys                                                               */
-/* ---------------------------------------------------------------------- */
-
-static void checkPopCost(pddl_open_list_t *list, int key_size,
-                         const pddl_cost_t *exp_key, pddl_state_id_t exp_id)
-{
-    pddl_cost_t got_key[2];
-    pddl_state_id_t got_id;
-    int ret = pddlOpenListPop(list, &got_id, got_key);
-    assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(pddlCostCmp(got_key + i, exp_key + i) == 0);
-    assert(got_id == exp_id);
-}
-
-static void checkTopCost(pddl_open_list_t *list, int key_size,
-                         const pddl_cost_t *exp_key, pddl_state_id_t exp_id)
-{
-    pddl_cost_t got_key[2];
-    pddl_state_id_t got_id;
-    int ret = pddlOpenListTop(list, &got_id, got_key);
-    assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(pddlCostCmp(got_key + i, exp_key + i) == 0);
-    assert(got_id == exp_id);
-}
-
-TEST_ONCE(open_list_cost_1d)
-{
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_COST, 1);
-
-    checkEmpty(list);
-
-    /* .cost is the primary criterion, .zero_cost the secondary one */
-    pddl_cost_t c30 = { .cost = 3, .zero_cost = 0 };
-    pddl_cost_t c31 = { .cost = 3, .zero_cost = 1 };
-    pddl_cost_t c40 = { .cost = 4, .zero_cost = 0 };
-    pddl_cost_t c02 = { .cost = 0, .zero_cost = 2 };
-    pddlOpenListPush(list, &c40, 1);
-    pddlOpenListPush(list, &c31, 2);
-    pddlOpenListPush(list, &c30, 3);
-    pddlOpenListPush(list, &c02, 4);
-    checkNumBuckets(list, 4);
-    checkTopCost(list, 1, &c02, 4);
-    checkTopCost(list, 1, &c02, 4);
-    checkPopCost(list, 1, &c02, 4);
-    checkPopCost(list, 1, &c30, 3);
-    checkPopCost(list, 1, &c31, 2);
-    checkPopCost(list, 1, &c40, 1);
-    checkEmpty(list);
-
-    /* FIFO within the same cost, built with the pddlCostSet*() helpers */
-    pddl_cost_t czero, cop0, cop5;
-    pddlCostSetZero(&czero);
-    pddlCostSetOp(&cop0, 0);
-    pddlCostSetOp(&cop5, 5);
-    pddlOpenListPush(list, &cop5, 50);
-    pddlOpenListPush(list, &cop0, 10);
-    pddlOpenListPush(list, &cop0, 11);
-    pddlOpenListPush(list, &czero, 1);
-    pddlOpenListPush(list, &czero, 2);
-    pddlOpenListPush(list, &cop0, 12);
-    checkNumBuckets(list, 3);  /* (0,0), (0,1), (5,0) */
-    checkPopCost(list, 1, &czero, 1);   /* (0,0) */
-    checkPopCost(list, 1, &czero, 2);
-    checkPopCost(list, 1, &cop0, 10);   /* (0,1) */
-    checkPopCost(list, 1, &cop0, 11);
-    checkPopCost(list, 1, &cop0, 12);
-    checkPopCost(list, 1, &cop5, 50);   /* (5,0) */
-    checkEmpty(list);
-
-    /* dead-end and max costs sort last */
-    pddlOpenListPush(list, &pddl_cost_dead_end, 1);
-    pddlOpenListPush(list, &pddl_cost_max, 2);
-    pddlOpenListPush(list, &cop5, 3);
-    checkNumBuckets(list, 3);
-    checkPopCost(list, 1, &cop5, 3);
-    if (pddlCostCmp(&pddl_cost_dead_end, &pddl_cost_max) < 0){
-        checkPopCost(list, 1, &pddl_cost_dead_end, 1);
-        checkPopCost(list, 1, &pddl_cost_max, 2);
-    }else{
-        checkPopCost(list, 1, &pddl_cost_max, 2);
-        checkPopCost(list, 1, &pddl_cost_dead_end, 1);
-    }
-    checkEmpty(list);
-
-    /* clear */
-    pddlOpenListPush(list, &c30, 1);
-    pddlOpenListPush(list, &c40, 2);
-    pddlOpenListClear(list);
-    checkEmpty(list);
-
-    pddlOpenListDel(list);
-}
-
-TEST_ONCE(open_list_cost_2d)
-{
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_COST, 2);
-
-    checkEmpty(list);
-
-    /* primary key dominates */
-    pddl_cost_t ka[2] = { { .cost = 5, .zero_cost = 0 },
-                          { .cost = 0, .zero_cost = 0 } };
-    pddl_cost_t kb[2] = { { .cost = 3, .zero_cost = 2 },
-                          { .cost = 9, .zero_cost = 9 } };
-    pddlOpenListPush(list, ka, 1);
-    pddlOpenListPush(list, kb, 2);
-    checkNumBuckets(list, 2);
-    checkPopCost(list, 2, kb, 2);
-    checkPopCost(list, 2, ka, 1);
-    checkEmpty(list);
-
-    /* .zero_cost of the primary key beats the secondary key */
-    pddl_cost_t k1[2] = { { .cost = 4, .zero_cost = 1 },
-                          { .cost = 0, .zero_cost = 0 } };
-    pddl_cost_t k2[2] = { { .cost = 4, .zero_cost = 0 },
-                          { .cost = 8, .zero_cost = 0 } };
-    pddlOpenListPush(list, k1, 10);
-    pddlOpenListPush(list, k2, 20);
-    checkPopCost(list, 2, k2, 20);
-    checkPopCost(list, 2, k1, 10);
-    checkEmpty(list);
-
-    /* secondary tiebreaker on equal primary */
-    pddl_cost_t k3[2] = { { .cost = 4, .zero_cost = 0 },
-                          { .cost = 2, .zero_cost = 0 } };
-    pddl_cost_t k4[2] = { { .cost = 4, .zero_cost = 0 },
-                          { .cost = 2, .zero_cost = 1 } };
-    pddlOpenListPush(list, k4, 40);
-    pddlOpenListPush(list, k2, 20);
-    pddlOpenListPush(list, k3, 30);
-    checkNumBuckets(list, 3);
-    checkPopCost(list, 2, k3, 30);
-    checkPopCost(list, 2, k4, 40);
-    checkPopCost(list, 2, k2, 20);
-    checkEmpty(list);
-
-    /* FIFO within identical keys */
-    pddlOpenListPush(list, k3, 100);
-    pddlOpenListPush(list, k3, 101);
-    pddlOpenListPush(list, k3, 102);
-    checkNumBuckets(list, 1);
-    checkTopCost(list, 2, k3, 100);
-    checkPopCost(list, 2, k3, 100);
-    checkPopCost(list, 2, k3, 101);
-    checkPopCost(list, 2, k3, 102);
-    checkEmpty(list);
-
-    /* clear */
-    pddlOpenListPush(list, ka, 1);
-    pddlOpenListPush(list, kb, 2);
-    pddlOpenListClear(list);
-    checkEmpty(list);
-
-    pddlOpenListDel(list);
-}
-
-
-/* ---------------------------------------------------------------------- */
-/* NUM keys                                                                */
-/* ---------------------------------------------------------------------- */
-
-static void checkPopNum(pddl_open_list_t *list, int key_size,
-                           const pddl_num_t *exp_key,
-                           pddl_state_id_t exp_id)
-{
-    pddl_num_t got_key[2];
-    pddl_state_id_t got_id;
-    int ret = pddlOpenListPop(list, &got_id, got_key);
-    assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(pddlNumCmp(got_key + i, exp_key + i) == 0);
-    assert(got_id == exp_id);
-}
-
-static void checkTopNum(pddl_open_list_t *list, int key_size,
-                           const pddl_num_t *exp_key,
-                           pddl_state_id_t exp_id)
-{
-    pddl_num_t got_key[2];
-    pddl_state_id_t got_id;
-    int ret = pddlOpenListTop(list, &got_id, got_key);
-    assert(ret == 0);
-    for (int i = 0; i < key_size; ++i)
-        assert(pddlNumCmp(got_key + i, exp_key + i) == 0);
-    assert(got_id == exp_id);
-}
-
+/*
+ * 1-D keys mixing int and float values: ordered by numeric value, int 2
+ * and float 2.0 share a bucket (FIFO), many distinct values, and Clear.
+ */
 TEST_ONCE(open_list_num_1d)
 {
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_NUM, 1);
+    pddl_open_list_t *list = pddlOpenListNew(1);
 
     checkEmpty(list);
 
@@ -596,15 +453,7 @@ TEST_ONCE(open_list_num_1d)
     /* 17 and 53 are coprime, so the 25 integers are distinct, and so are
      * the 25 floats which never coincide with an integer */
     checkNumBuckets(list, 50);
-    pddl_num_t prev, cur;
-    pddl_state_id_t id;
-    int count = 0;
-    while (pddlOpenListPop(list, &id, &cur) == 0){
-        if (count > 0)
-            assert(pddlNumCmp(&prev, &cur) <= 0);
-        prev = cur;
-        ++count;
-    }
+    int count = popAllCheckOrder(list, 1);
     assert(count == 50);
     checkEmpty(list);
 
@@ -617,9 +466,14 @@ TEST_ONCE(open_list_num_1d)
     pddlOpenListDel(list);
 }
 
+/*
+ * 2-D keys mixing int and float values: lexicographic ordering by numeric
+ * value, int 2 and float 2.0 are equal in the primary key, FIFO on equal
+ * keys, and Clear.
+ */
 TEST_ONCE(open_list_num_2d)
 {
-    pddl_open_list_t *list = pddlOpenListNew(PDDL_OPEN_LIST_KEY_NUM, 2);
+    pddl_open_list_t *list = pddlOpenListNew(2);
 
     checkEmpty(list);
 
