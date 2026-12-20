@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <assert.h>
+#include <unistd.h>
 #include "tasks_tests.h"
 
 
@@ -112,6 +113,59 @@ void tasksTestsSetEnableMatrix(void)
             enableTestForTaskRec(taski, testi);
         }
     }
+}
+
+
+static int isFailed(int task_id, int test_id)
+{
+    char fn[4096];
+    snprintf(fn, sizeof(fn), "reg/%s/%s.fail.tmp",
+             tasks[task_id].name, test_set[test_id].name);
+    return access(fn, F_OK) == 0;
+}
+
+static void markFailedRec(int task_id, int test_id, int under_failed,
+                          int *sel)
+{
+    if (!tasks[task_id].enabled_tests[test_id])
+        return;
+
+    int under = under_failed || isFailed(task_id, test_id);
+    if (under)
+        sel[test_id] = 1;
+    for (int i = 0; i < test_set[test_id].children_size; ++i)
+        markFailedRec(task_id, test_set[test_id].children[i], under, sel);
+}
+
+void tasksTestsRestrictToFailed(void)
+{
+    int *sel = calloc(test_set_size, sizeof(int));
+    assert(sel != NULL);
+    for (int taski = 0; taski < tasks_size; ++taski){
+        if (!tasks[taski].enabled)
+            continue;
+
+        memset(sel, 0, sizeof(int) * test_set_size);
+        for (int testi = 0; testi < test_set_size; ++testi){
+            if (test_set[testi].parent < 0)
+                markFailedRec(taski, testi, 0, sel);
+        }
+
+        int any = 0;
+        for (int testi = 0; testi < test_set_size; ++testi)
+            tasks[taski].enabled_tests[testi] = 0;
+        for (int testi = 0; testi < test_set_size; ++testi){
+            if (!sel[testi])
+                continue;
+            any = 1;
+            for (int t = testi; t >= 0; t = test_set[t].parent)
+                tasks[taski].enabled_tests[t] = 1;
+        }
+
+        if (!any)
+            tasks[taski].enabled = 0;
+    }
+    free(sel);
 }
 
 

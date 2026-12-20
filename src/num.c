@@ -512,6 +512,190 @@ TEST_ONCE(num_huge)
     assert(pddlNumIsHuge(&x) && x.delta == 1);
 }
 
+/** Checks that V is a huge number with the sign SIGN (1 or -1) */
+static void check_huge_sign(const pddl_num_t *v, int sign)
+{
+    assert(pddlNumIsHuge(v));
+    assert(pddlNumIsPosHuge(v) == (sign > 0));
+    assert(pddlNumIsNegHuge(v) == (sign < 0));
+}
+
+/** Checks that V is neither positive nor negative huge number */
+static void check_not_huge(const pddl_num_t *v)
+{
+    assert(!pddlNumIsHuge(v));
+    assert(!pddlNumIsPosHuge(v));
+    assert(!pddlNumIsNegHuge(v));
+}
+
+/*
+ * pddlNumIsPosHuge() and pddlNumIsNegHuge() recognize the sign of huge
+ * numbers created by every saturating operation, with and without delta,
+ * and they are false for all values that are not huge.
+ */
+TEST_ONCE(num_huge_sign)
+{
+    pddl_num_t h = mk_huge(1, 0);
+    pddl_num_t nh = mk_huge(-1, 0);
+    check_huge_sign(&h, 1);
+    check_huge_sign(&nh, -1);
+    pddl_num_t hd = mk_huge(1, -3);
+    check_huge_sign(&hd, 1);
+    pddl_num_t nhd = mk_huge(-1, 3);
+    check_huge_sign(&nhd, -1);
+
+    // pddlNumAddSatTo()
+    pddl_num_t x;
+    pddl_num_t a = mk_int(INT_MAX);
+    pddl_num_t b = mk_int(INT_MAX);
+    pddlNumAddSatTo(&x, &a, &b);
+    check_huge_sign(&x, 1);
+    a = mk_int(INT_MIN);
+    b = mk_int(-1);
+    pddlNumAddSatTo(&x, &a, &b);
+    check_huge_sign(&x, -1);
+
+    // pddlNumAddIntSat(), pddlNumSubIntSat()
+    x = mk_int(INT_MAX);
+    pddlNumAddIntSat(&x, 1);
+    check_huge_sign(&x, 1);
+    x = mk_int(INT_MIN);
+    pddlNumAddIntSat(&x, -1);
+    check_huge_sign(&x, -1);
+    x = mk_int_d(INT_MIN / 2, 2);
+    pddlNumAddIntSat(&x, INT_MIN);
+    check_huge_sign(&x, -1);
+    assert(x.delta == 2);
+    x = mk_int(0);
+    pddlNumSubIntSat(&x, INT_MIN);
+    check_huge_sign(&x, 1);
+    x = mk_int(INT_MIN);
+    pddlNumSubIntSat(&x, 1);
+    check_huge_sign(&x, -1);
+
+    // A huge number stays huge with the same sign when a value of the same
+    // sign is added
+    x = nh;
+    pddlNumAddIntSat(&x, -5);
+    check_huge_sign(&x, -1);
+    x = h;
+    pddlNumAddIntSat(&x, 5);
+    check_huge_sign(&x, 1);
+
+    // pddlNumMulIntSat(): the sign is the product of the signs
+    x = mk_int(INT_MIN / 2);
+    pddlNumMulIntSat(&x, 3);
+    check_huge_sign(&x, -1);
+    x = mk_int(INT_MIN / 2);
+    pddlNumMulIntSat(&x, -3);
+    check_huge_sign(&x, 1);
+    x = h;
+    pddlNumMulIntSat(&x, -2);
+    check_huge_sign(&x, -1);
+    x = nh;
+    pddlNumMulIntSat(&x, -2);
+    check_huge_sign(&x, 1);
+
+    // Values that are not huge
+    pddl_num_t not_huge[] = {
+        mk_int(0), mk_int(1), mk_int(-1), mk_int(INT_MAX), mk_int(INT_MIN),
+        mk_int_d(INT_MAX, 1), mk_int_d(INT_MIN, -1), mk_flt(1.5f),
+        mk_flt(-1.5f), pddl_num_zero, pddl_num_eps, pddl_num_inf,
+        pddl_num_neg_inf,
+    };
+    int not_huge_size = sizeof(not_huge) / sizeof(not_huge[0]);
+    for (int i = 0; i < not_huge_size; ++i)
+        check_not_huge(not_huge + i);
+
+    // Multiplication of a huge number by zero gives zero
+    x = nh;
+    pddlNumMulIntSat(&x, 0);
+    check_not_huge(&x);
+    assert(pddlNumIsZero(&x));
+}
+
+/*
+ * pddlNumSetPosHuge() and pddlNumSetNegHuge() give exactly the same values
+ * as an overflow of a saturating operation, whatever V held before, and
+ * the values behave as huge numbers of the given sign.
+ */
+TEST_ONCE(num_set_huge)
+{
+    pddl_num_t h = mk_huge(1, 0);
+    pddl_num_t nh = mk_huge(-1, 0);
+
+    // Every previous value is overwritten, including all flags and delta
+    pddl_num_t prev[] = {
+        mk_int(0), mk_int_d(-7, 3), mk_flt_d(2.5f, -2), pddl_num_inf,
+        pddl_num_neg_inf, h, nh,
+    };
+    int prev_size = sizeof(prev) / sizeof(prev[0]);
+    for (int i = 0; i < prev_size; ++i){
+        pddl_num_t x = prev[i];
+        pddlNumSetPosHuge(&x);
+        assert(pddlNumExactEq(&x, &h));
+        assert(pddlNumHash(&x) == pddlNumHash(&h));
+        check_huge_sign(&x, 1);
+        assert(!pddlNumIsInf(&x) && !pddlNumIsFinite(&x));
+        assert(pddlNumIsInt(&x) && !pddlNumIsFlt(&x));
+        assert(!pddlNumIsNeg(&x));
+        assert(x.delta == 0);
+
+        x = prev[i];
+        pddlNumSetNegHuge(&x);
+        assert(pddlNumExactEq(&x, &nh));
+        assert(pddlNumHash(&x) == pddlNumHash(&nh));
+        check_huge_sign(&x, -1);
+        assert(!pddlNumIsInf(&x) && !pddlNumIsFinite(&x));
+        assert(pddlNumIsInt(&x) && !pddlNumIsFlt(&x));
+        assert(pddlNumIsNeg(&x));
+        assert(x.delta == 0);
+    }
+
+    // Delta can be set afterwards
+    pddl_num_t x;
+    pddlNumSetPosHuge(&x);
+    pddlNumSetDelta(&x, -4);
+    pddl_num_t exp = mk_huge(1, -4);
+    assert(pddlNumExactEq(&x, &exp));
+    pddlNumSetNegHuge(&x);
+    pddlNumSetDelta(&x, 5);
+    exp = mk_huge(-1, 5);
+    assert(pddlNumExactEq(&x, &exp));
+
+    // Ordering: -inf < negative huge < INT_MIN and INT_MAX < positive huge
+    // < +inf
+    pddl_num_t ph, ng;
+    pddlNumSetPosHuge(&ph);
+    pddlNumSetNegHuge(&ng);
+    pddl_num_t imin = mk_int(INT_MIN);
+    pddl_num_t imax = mk_int(INT_MAX);
+    assert(pddlNumLT(&pddl_num_neg_inf, &ng));
+    assert(pddlNumLT(&ng, &imin));
+    assert(pddlNumLT(&imax, &ph));
+    assert(pddlNumLT(&ph, &pddl_num_inf));
+    assert(pddlNumEq(&ph, &h) && pddlNumEq(&ng, &nh));
+
+    // Saturating operations treat them as huge numbers
+    x = ph;
+    pddlNumAddIntSat(&x, 7);
+    assert(pddlNumExactEq(&x, &h));
+    x = ng;
+    pddlNumAddIntSat(&x, -7);
+    assert(pddlNumExactEq(&x, &nh));
+    x = ph;
+    pddlNumMulIntSat(&x, -1);
+    assert(pddlNumExactEq(&x, &nh));
+
+    // Non-saturating operations fail with a huge operand and leave the
+    // destination untouched
+    pddl_num_t res = mk_int(3);
+    pddl_num_status_t st = pddlNumAddTo(&res, &ng, &pddl_num_one);
+    assert(st == PDDL_NUM_HUGE_OPERAND);
+    pddl_num_t three = mk_int(3);
+    assert(pddlNumExactEq(&res, &three));
+}
+
 /** Checks all comparison functions on the pair A, B against the expected
  *  result of the comparison EXP (-1/0/1) */
 static void check_cmp(const pddl_num_t *a, const pddl_num_t *b, int exp)

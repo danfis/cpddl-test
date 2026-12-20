@@ -28,6 +28,10 @@ void tasksTestsEnableAllTasks(int task_set);
 void tasksTestsEnableAllTests(void);
 
 void tasksTestsSetEnableMatrix(void);
+/** Restricts the enable matrix to failed jobs (reg/<task>/<test>.fail.tmp
+ *  exists) together with all their enabled descendants and the ancestors
+ *  needed to run them. Tasks without any such job are disabled. */
+void tasksTestsRestrictToFailed(void);
 
 
 void tasksTestsPrintPlan(void);

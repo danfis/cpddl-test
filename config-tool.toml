@@ -2750,19 +2750,46 @@ lplan-gbfs-ff = ["lplan", "gbfs", "ff", "stdout"]
 lplan-gbfs-hadd = ["lplan", "gbfs", "hadd", "stdout"]
 lplan-lazy-ff = ["lplan", "lazy", "ff", "stdout"]
 lplan-lazy-hadd = ["lplan", "lazy", "hadd", "stdout"]
+lplan-tlazy-ff = ["lplan", "tlazy", "ff", "stdout"]
+lplan-tlazy-hadd = ["lplan", "tlazy", "hadd", "stdout"]
+lplan-tgbfs-ff = ["lplan", "tgbfs", "ff", "stdout"]
+lplan-tgbfs-hadd = ["lplan", "tgbfs", "hadd", "stdout"]
 lplan-astar-blind = ["lplan", "astar", "blind", "stdout"]
 lplan-astar-hmax = ["lplan", "astar", "hmax", "stdout"]
 lplan-astar-homo-lmc = ["lplan", "astar", "homo-lmc", "stdout"]
+lplan-tastar-blind = ["lplan", "tastar", "blind", "stdout"]
+lplan-tastar-hmax = ["lplan", "tastar", "hmax", "stdout"]
+lplan-gbfs-ff-anytime = ["lplan", "gbfs", "ff", "<OUT>plan", "--anytime"]
+lplan-lazy-ff-anytime = ["lplan", "lazy", "ff", "<OUT>plan", "--anytime"]
+lplan-tlazy-ff-anytime = ["lplan", "tlazy", "ff", "<OUT>plan", "--anytime"]
+lplan-tgbfs-ff-anytime = ["lplan", "tgbfs", "ff", "<OUT>plan", "--anytime"]
+lplan-astar-hmax-anytime = ["lplan", "astar", "hmax", "<OUT>plan", "--anytime"]
+lplan-tastar-hmax-anytime = ["lplan", "tastar", "hmax", "<OUT>plan", "--anytime"]
+lplan-astar-blind-bound = ["lplan", "astar", "blind", "stdout", "--plan-cost-upper-bound", "0-1e"]
+lplan-tastar-blind-bound = ["lplan", "tastar", "blind", "stdout", "--plan-cost-upper-bound", "0-1e"]
+lplan-astar-hmax-tb-ff = ["lplan", "astar", "hmax", "stdout", "--tb-heur", "ff", "--tb-heur", "hadd"]
+lplan-tastar-hmax-tb-ff = ["lplan", "tastar", "hmax", "stdout", "--tb-heur", "ff", "--tb-heur", "hadd"]
+lplan-gbfs-ff-tb-hadd = ["lplan", "gbfs", "ff", "stdout", "--tb-heur", "hadd"]
+lplan-tlazy-ff-tb-hadd = ["lplan", "tlazy", "ff", "stdout", "--tb-heur", "hadd"]
+lplan-tgbfs-ff-tb-hadd = ["lplan", "tgbfs", "ff", "stdout", "--tb-heur", "hadd"]
 
 # --- gplan ---
 gplan-gbfs-ff = ["gplan", "gbfs", "ff", "stdout"]
 gplan-gbfs-hadd = ["gplan", "gbfs", "hadd", "stdout"]
 gplan-lazy-ff = ["gplan", "lazy", "ff", "stdout"]
 gplan-lazy-hadd = ["gplan", "lazy", "hadd", "stdout"]
+gplan-tlazy-ff = ["gplan", "tlazy", "ff", "stdout"]
+gplan-tlazy-hadd = ["gplan", "tlazy", "hadd", "stdout"]
+gplan-tgbfs-ff = ["gplan", "tgbfs", "ff", "stdout"]
+gplan-tgbfs-hadd = ["gplan", "tgbfs", "hadd", "stdout"]
 gplan-gbfs-ff-reopen = ["gplan", "gbfs", "ff", "stdout", "--greedy-reopen-closed"]
 gplan-lazy-ff-reopen = ["gplan", "lazy", "ff", "stdout", "--greedy-reopen-closed"]
+gplan-tlazy-ff-reopen = ["gplan", "tlazy", "ff", "stdout", "--greedy-reopen-closed"]
+gplan-tgbfs-ff-reopen = ["gplan", "tgbfs", "ff", "stdout", "--greedy-reopen-closed"]
 gplan-gbfs-ff-succ-gen-tree-order = ["gplan", "gbfs", "ff", "stdout", "--succ-gen-tree-order"]
 gplan-astar-lmc = ["gplan", "astar", "lmc", "stdout"]
+gplan-tastar-lmc = ["gplan", "tastar", "lmc", "stdout"]
+gplan-twastar-ff = ["gplan", "twastar", "ff", "stdout", "--h-weight", "2"]
 gplan-astar-lmc-succ-gen-tree-order = ["gplan", "astar", "lmc", "stdout", "--succ-gen-tree-order"]
 gplan-astar-flow = ["gplan", "astar", "flow", "stdout"]
 gplan-astar-pot-AI = ["gplan", "astar", "pot", "stdout", "--pot-A+I"]
@@ -2775,6 +2802,25 @@ gplan-astar-lmc-state-pool-tree = ["gplan", "astar", "lmc", "stdout", "--state-p
 gplan-astar-lmc-state-pool-tree-incremental = ["gplan", "astar", "lmc", "stdout", "--state-pool", "tree", "--state-pool-tree-min-size", "0", "--state-pool-incremental-insert"]
 gplan-astar-lmc-state-pool-tree-or-ffd-array = ["gplan", "astar", "lmc", "stdout", "--state-pool", "tree-or-ffd-array", "--state-pool-tree-min-size", "0", "--state-pool-fallback-to-ffd-array-check-states", "10", "--state-pool-fallback-to-ffd-array-min-ratio", "1000000"]
 gplan-astar-lmc-state-pool-tree-eff-affinity = ["gplan", "astar", "lmc", "stdout", "--state-pool", "tree", "--state-pool-tree-min-size", "0", "--state-packer", "eff-affinity"]
+gplan-gbfs-ff-anytime = ["gplan", "gbfs", "ff", "<OUT>plan", "--anytime"]
+gplan-lazy-ff-anytime = ["gplan", "lazy", "ff", "<OUT>plan", "--anytime"]
+gplan-tlazy-ff-anytime = ["gplan", "tlazy", "ff", "<OUT>plan", "--anytime"]
+gplan-tgbfs-ff-anytime = ["gplan", "tgbfs", "ff", "<OUT>plan", "--anytime"]
+gplan-gbfs-ff-reopen-anytime = ["gplan", "gbfs", "ff", "<OUT>plan", "--anytime", "--greedy-reopen-closed"]
+gplan-tlazy-ff-reopen-anytime = ["gplan", "tlazy", "ff", "<OUT>plan", "--anytime", "--greedy-reopen-closed"]
+gplan-tgbfs-ff-reopen-anytime = ["gplan", "tgbfs", "ff", "<OUT>plan", "--anytime", "--greedy-reopen-closed"]
+gplan-astar-lmc-anytime = ["gplan", "astar", "lmc", "<OUT>plan", "--anytime"]
+gplan-tastar-lmc-anytime = ["gplan", "tastar", "lmc", "<OUT>plan", "--anytime"]
+gplan-tastar-op-pot-gc = ["gplan", "tastar-op-pot", "pot", "stdout", "--pot-gc"]
+gplan-tgbfs-op-pot-gc = ["gplan", "tgbfs-op-pot", "pot", "stdout", "--pot-gc"]
+gplan-tgbfs-op-pot-gc-tb-ff = ["gplan", "tgbfs-op-pot", "pot", "stdout", "--pot-gc", "--tb-heur", "ff"]
+gplan-tgbfs-op-pot-gc-reopen-anytime = ["gplan", "tgbfs-op-pot", "pot", "<OUT>plan", "--pot-gc", "--anytime", "--greedy-reopen-closed"]
+gplan-tastar-op-pot-pot-I = ["gplan", "tastar-op-pot", "pot-I", "stdout"]
+gplan-tastar-op-pot-pot-AI = ["gplan", "tastar-op-pot", "pot-A+I", "stdout"]
+gplan-tastar-op-pot-pot-I-tb-pot-AI = ["gplan", "tastar-op-pot", "pot-I", "stdout", "--tb-heur", "pot-A+I"]
+gplan-tgbfs-op-pot-pot-AI = ["gplan", "tgbfs-op-pot", "pot-A+I", "stdout"]
+gplan-tgbfs-op-pot-ff-tb-pot-I = ["gplan", "tgbfs-op-pot", "ff", "stdout", "--tb-heur", "pot-I"]
+gplan-tastar-op-pot-pot-I-anytime = ["gplan", "tastar-op-pot", "pot-I", "<OUT>plan", "--anytime"]
 
 # --- pot-conj-find ---
 # --- pot-conj-exact-find ---
@@ -2792,6 +2838,8 @@ symb-astar-fwbw = ["symb-astar", "blind", "blind", "stdout"]
 symb-gbfs-fw-AI = ["symb-gbfs", "A+I", "none", "stdout"]
 symb-gbfs-fwbw-AI = ["symb-gbfs", "A+I", "blind", "stdout"]
 symb-astar-fw-tp-clear = ["symb-astar", "--tp-clear", "blind", "none", "stdout"]
+symb-gbfs-fw-AI-anytime = ["symb-gbfs", "A+I", "none", "<OUT>plan", "--anytime"]
+symb-gbfs-fwbw-AI-anytime = ["symb-gbfs", "A+I", "blind", "<OUT>plan", "--anytime"]
 
 
 # Requirements: map test name -> list of PDDL_{NAME} features that must be
@@ -2807,6 +2855,12 @@ gplan-astar-flow          = ["CPLEX"]
 gplan-astar-pot-AI        = ["CPLEX"]
 gplan-astar-pot-I         = ["CPLEX"]
 gplan-astar-pot-A         = ["CPLEX"]
+gplan-tastar-op-pot-pot-I = ["CPLEX"]
+gplan-tastar-op-pot-pot-AI = ["CPLEX"]
+gplan-tastar-op-pot-pot-I-tb-pot-AI = ["CPLEX"]
+gplan-tgbfs-op-pot-pot-AI = ["CPLEX"]
+gplan-tgbfs-op-pot-ff-tb-pot-I = ["CPLEX"]
+gplan-tastar-op-pot-pot-I-anytime = ["CPLEX"]
 gplan-astar-lmc-state-packer-ilp = ["LP"]
 symb-astar-fw             = ["CUDD"]
 symb-astar-bw             = ["CUDD"]
@@ -2814,6 +2868,8 @@ symb-astar-fwbw           = ["CUDD"]
 symb-gbfs-fw-AI           = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI         = ["CUDD", "CPLEX"]
 symb-astar-fw-tp-clear    = ["CUDD"]
+symb-gbfs-fw-AI-anytime   = ["CUDD", "CPLEX"]
+symb-gbfs-fwbw-AI-anytime = ["CUDD", "CPLEX"]
 
 
 # Disabled tasks: map test name -> list of tasks that will be skipped for
@@ -2825,8 +2881,31 @@ lplan-gbfs-ff = ["ipc-2014/seq-opt/transport/p01"]
 lplan-gbfs-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-lazy-ff = ["ipc-2014/seq-opt/transport/p01"]
 lplan-lazy-hadd = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tlazy-ff = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tlazy-hadd = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tgbfs-ff = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tgbfs-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-blind = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tastar-blind = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-hmax = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tastar-hmax = ["ipc-2014/seq-opt/transport/p01"]
+lplan-gbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-lazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tlazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tgbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-astar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tastar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-astar-hmax-tb-ff = ["ipc-2014/seq-opt/transport/p01"]
+# The transition-based A* evaluates each successor once per transition
+# pushed before the successor is stored: too slow on scanalyzer (h^max +
+# two tie-breaking heuristics) for the time limit
+lplan-tastar-hmax-tb-ff = [
+    "ipc-2014/seq-opt/transport/p01",
+    "ipc-2008/seq-opt/scanalyzer/p01",
+]
+lplan-gbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tlazy-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tgbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
 "regex:^translate.*$" = [
     "ipc-2023/num/counters/pfile1",
@@ -2910,6 +2989,66 @@ with open(out, 'w') as f:
         print('FDR is in transition normal form constructed by multiplication', file = f)
 """
 
+# Checks the plans written in the anytime mode to outputs['plan'] (OUT):
+# OUT.00001, OUT.00002, ... exist, their costs strictly decrease, and OUT is
+# a hard link of the last one. The OUT.NNNNN files are removed and OUT is
+# emptied afterwards. It writes "Plan found." to stdout, and if the log says
+# that the last plan is optimal, also "Optimal plan found.", the number of
+# plans and the cost of the last plan.
+plan-anytime-check = """
+import glob, os
+fn = outputs['plan']
+files = sorted(glob.glob(glob.escape(fn) + '.[0-9][0-9][0-9][0-9][0-9]'))
+if len(files) == 0:
+    raise Exception('no anytime plan files')
+def planCost(path):
+    with open(path, 'r') as f:
+        for line in f:
+            if line.startswith(';; Cost:'):
+                return line.split(':', 1)[1].strip()
+    raise Exception('no cost in ' + path)
+for i, path in enumerate(files):
+    if path != '%s.%05d' % (fn, i + 1):
+        raise Exception('anytime plan files are not consecutive: ' + path)
+costs = [planCost(path) for path in files]
+for prev, cur in zip(costs, costs[1:]):
+    if float(cur) >= float(prev):
+        raise Exception('anytime plan costs do not decrease: %s' % costs)
+if os.stat(fn).st_ino != os.stat(files[-1]).st_ino:
+    raise Exception('OUT is not a hard link of the last plan')
+if open(fn, 'r').read() != open(files[-1], 'r').read():
+    raise Exception('OUT differs from the last plan')
+optimal = False
+with open(log, 'r') as f:
+    for line in f:
+        if 'Optimal plan found.' in line:
+            optimal = True
+for path in files:
+    os.remove(path)
+with open(fn, 'w'):
+    pass
+with open(out, 'w') as f:
+    print('Plan found.', file = f)
+    if optimal:
+        print('Optimal plan found.', file = f)
+        print('Plans: %d' % len(costs), file = f)
+        print('Cost: %s' % costs[-1], file = f)
+"""
+
+# Appends the final result of the search from the log to the output
+# (without the log prefix), e.g., "No plan within the bound.".
+search-result-into-out = """
+results = ['No plan within the bound.', 'Problem is unsolvable.',
+           'Search space exhausted: no plan found.', 'Optimal plan found.']
+with open(log, 'r') as f:
+    lines = [l.strip() for l in f]
+with open(out, 'a') as f:
+    for line in lines:
+        for res in results:
+            if line.endswith(': ' + res):
+                print(res, file = f)
+"""
+
 merge-into-out = """
 with open(out, 'a') as f:
     for key in sorted(outputs.keys()):
@@ -2939,18 +3078,37 @@ lplan-gbfs-ff = "script:plan-out-reduce-to-plan-found"
 lplan-gbfs-hadd = "script:plan-out-reduce-to-plan-found"
 lplan-lazy-ff = "script:plan-out-reduce-to-plan-found"
 lplan-lazy-hadd = "script:plan-out-reduce-to-plan-found"
+lplan-tlazy-ff = "script:plan-out-reduce-to-plan-found"
+lplan-tlazy-hadd = "script:plan-out-reduce-to-plan-found"
+lplan-tgbfs-ff = "script:plan-out-reduce-to-plan-found"
+lplan-tgbfs-hadd = "script:plan-out-reduce-to-plan-found"
 lplan-astar-blind = "script:plan-out-reduce-to-plan-cost"
 lplan-astar-hmax = "script:plan-out-reduce-to-plan-cost"
 lplan-astar-homo-lmc = "script:plan-out-reduce-to-plan-cost"
+lplan-tastar-blind = "script:plan-out-reduce-to-plan-cost"
+lplan-tastar-hmax = "script:plan-out-reduce-to-plan-cost"
+lplan-astar-hmax-tb-ff = "script:plan-out-reduce-to-plan-cost"
+lplan-tastar-hmax-tb-ff = "script:plan-out-reduce-to-plan-cost"
+lplan-gbfs-ff-tb-hadd = "script:plan-out-reduce-to-plan-found"
+lplan-tlazy-ff-tb-hadd = "script:plan-out-reduce-to-plan-found"
+lplan-tgbfs-ff-tb-hadd = "script:plan-out-reduce-to-plan-found"
 
 gplan-gbfs-ff = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-hadd = "script:plan-out-reduce-to-plan-found"
 gplan-lazy-ff = "script:plan-out-reduce-to-plan-found"
 gplan-lazy-hadd = "script:plan-out-reduce-to-plan-found"
+gplan-tlazy-ff = "script:plan-out-reduce-to-plan-found"
+gplan-tlazy-hadd = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-ff = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-hadd = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-ff-reopen = "script:plan-out-reduce-to-plan-found"
 gplan-lazy-ff-reopen = "script:plan-out-reduce-to-plan-found"
+gplan-tlazy-ff-reopen = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-ff-reopen = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-ff-succ-gen-tree-order = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc = "script:plan-out-reduce-to-plan-cost"
+gplan-tastar-lmc = "script:plan-out-reduce-to-plan-cost"
+gplan-twastar-ff = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc-succ-gen-tree-order = "script:plan-out-reduce-to-plan-cost"
 gplan-astar-flow = "script:plan-out-reduce-to-plan-cost"
 gplan-astar-pot-AI = "script:plan-out-reduce-to-plan-cost"
@@ -2971,3 +3129,32 @@ symb-gbfs-fw-AI = "script:plan-out-reduce-to-plan-found"
 symb-gbfs-fwbw-AI = "script:plan-out-reduce-to-plan-found"
 symb-astar-fw-tp-clear = "script:symb-optimal"
 
+gplan-gbfs-ff-anytime = "script:plan-anytime-check"
+gplan-lazy-ff-anytime = "script:plan-anytime-check"
+gplan-tlazy-ff-anytime = "script:plan-anytime-check"
+gplan-tgbfs-ff-anytime = "script:plan-anytime-check"
+gplan-gbfs-ff-reopen-anytime = "script:plan-anytime-check"
+gplan-tlazy-ff-reopen-anytime = "script:plan-anytime-check"
+gplan-tgbfs-ff-reopen-anytime = "script:plan-anytime-check"
+gplan-astar-lmc-anytime = "script:plan-anytime-check"
+gplan-tastar-lmc-anytime = "script:plan-anytime-check"
+gplan-tastar-op-pot-gc = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-op-pot-gc = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-op-pot-gc-tb-ff = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-op-pot-gc-reopen-anytime = "script:plan-anytime-check"
+gplan-tastar-op-pot-pot-I = "script:plan-out-reduce-to-plan-cost"
+gplan-tastar-op-pot-pot-AI = "script:plan-out-reduce-to-plan-cost"
+gplan-tastar-op-pot-pot-I-tb-pot-AI = "script:plan-out-reduce-to-plan-cost"
+gplan-tgbfs-op-pot-pot-AI = "script:plan-out-reduce-to-plan-found"
+gplan-tgbfs-op-pot-ff-tb-pot-I = "script:plan-out-reduce-to-plan-found"
+gplan-tastar-op-pot-pot-I-anytime = "script:plan-anytime-check"
+lplan-gbfs-ff-anytime = "script:plan-anytime-check"
+lplan-lazy-ff-anytime = "script:plan-anytime-check"
+lplan-tlazy-ff-anytime = "script:plan-anytime-check"
+lplan-tgbfs-ff-anytime = "script:plan-anytime-check"
+lplan-astar-hmax-anytime = "script:plan-anytime-check"
+lplan-tastar-hmax-anytime = "script:plan-anytime-check"
+symb-gbfs-fw-AI-anytime = "script:plan-anytime-check"
+symb-gbfs-fwbw-AI-anytime = "script:plan-anytime-check"
+lplan-astar-blind-bound = "script:search-result-into-out"
+lplan-tastar-blind-bound = "script:search-result-into-out"

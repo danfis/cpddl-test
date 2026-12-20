@@ -82,6 +82,7 @@ static int print_tasks = 0;
 static int print_tests = 0;
 static int clean_reg_all = 0;
 static int clean_reg_exit = 0;
+static int only_failed = 0;
 
 static FILE *log_fout = NULL;
 
@@ -155,7 +156,7 @@ static void usage(const char *progname)
                     " [-S task_substr] [-T task_name]"
                     " [-s test_substr] [-t test_name]"
                     " [-D] [-p num-parallel] [-m timeout-sec]"
-                    " [-f]\n",
+                    " [-f] [-F]\n",
                     progname);
     fprintf(stderr, "  -a       Enable all tests\n");
     fprintf(stderr, "  -B       Enable base tasks\n");
@@ -178,6 +179,12 @@ static void usage(const char *progname)
     fprintf(stderr, "  -l  str  Log filename (default: check.log)\n");
     fprintf(stderr, "  -c       Clean *.tmp of ALL tasks in reg/ before running"
             " (default cleans only enabled tasks)\n");
+    fprintf(stderr, "  -F       Run only tests that failed in the last run"
+            " (*.fail.tmp in reg/),\n"
+            "           their descendants, and the ancestors they need;"
+            " applied on top\n"
+            "           of the other filters\n");
+    fprintf(stderr, "  --failed Same as -F\n");
     fprintf(stderr, "  --clean-reg-and-exit"
             "  Clean *.tmp of ALL tasks in reg/ and exit\n");
     exit(-1);
@@ -187,10 +194,11 @@ static void parseOptions(int argc, char *argv[])
 {
     static struct option long_options[] = {
         {"clean-reg-and-exit", no_argument, 0, 'C'},
+        {"failed", no_argument, 0, 'F'},
         {0, 0, 0, 0}
     };
     int opt;
-    while ((opt = getopt_long(argc, argv, "haBQAvxS:T:s:t:p:DLKm:fl:cC",
+    while ((opt = getopt_long(argc, argv, "haBQAvxS:T:s:t:p:DLKm:fl:cCF",
                               long_options, NULL)) != -1) {
         switch (opt){
         case 'a':
@@ -250,6 +258,9 @@ static void parseOptions(int argc, char *argv[])
         case 'C':
             clean_reg_exit = 1;
             break;
+        case 'F':
+            only_failed = 1;
+            break;
         default:
             usage(argv[0]);
         }
@@ -307,14 +318,20 @@ static void skipChildren(int task_id, const test_def_t *test)
 
 static void progress(void)
 {
+    // overall_timer is stopped by the main thread only after this thread
+    // is joined, so stopping a local copy is race-free.
+    pddl_timer_t elapsed = overall_timer;
+    pddlTimerStop(&elapsed);
+
     sem_wait(&shared->lock);
     int cnt = printf("Done: tasks %d / %d, jobs %d+%d / %d,"
-                     " tear-down: %d+%d / %d",
+                     " tear-down: %d+%d / %d, time: %.2fs",
                      shared->tasks_done, num_enabled_tasks,
                      shared->jobs_done, shared->jobs_skipped,
                      num_enabled_jobs,
                      shared->jobs_tear_down_done, shared->jobs_skipped,
-                     num_enabled_jobs);
+                     num_enabled_jobs,
+                     pddlTimerElapsedInSF(&elapsed));
     for (; cnt < PROGRESS_COLUMNS; ++cnt)
         printf(" ");
     printf("\n");
@@ -1097,6 +1114,37 @@ static void cleanRegDirEnabled(void)
         printf("done\n");
 }
 
+static void cleanRegDirEnabledJobs(void)
+{
+    static const char *suffs[] = { "out.tmp", "err.tmp", "ret.tmp",
+                                   "time.tmp", "fail.tmp" };
+    static const int suffs_size = sizeof(suffs) / sizeof(suffs[0]);
+
+    if (no_progress){
+        printf("Cleaning reg/ (enabled jobs) ... ");
+        fflush(stdout);
+    }
+    int num_tasks = tasksTestsNumTasks();
+    int num_tests = tasksTestsNumTests();
+    for (int task_id = 0; task_id < num_tasks; ++task_id){
+        if (!tasksTestsTaskIsEnabled(task_id))
+            continue;
+        const char *task_name = tasksTestsGetTaskName(task_id);
+        for (int test_id = 0; test_id < num_tests; ++test_id){
+            if (!tasksTestsIsEnabled(task_id, test_id))
+                continue;
+            const char *test_name = tasksTestsGetTest(test_id)->name;
+            for (int i = 0; i < suffs_size; ++i){
+                char fn[512];
+                fmtBaseFilename(task_name, test_name, suffs[i], fn);
+                unlink(fn);
+            }
+        }
+    }
+    if (no_progress)
+        printf("done\n");
+}
+
 static int th_progress_end = 0;
 static void *thProgress(void *_)
 {
@@ -1120,6 +1168,11 @@ int main(int argc, char *argv[])
         openLogFile("check.log");
 
     tasksTestsSetEnableMatrix();
+    if (only_failed){
+        tasksTestsRestrictToFailed();
+        if (tasksTestsNumEnabledTasks() == 0)
+            printf("No failed tests found.\n");
+    }
 
     if (print_plan){
         printf("Enabled Tasks: %d / %d\n",
@@ -1150,6 +1203,8 @@ int main(int argc, char *argv[])
 
     if (clean_reg_all){
         cleanRegDirAll();
+    }else if (only_failed){
+        cleanRegDirEnabledJobs();
     }else{
         cleanRegDirEnabled();
     }
