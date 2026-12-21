@@ -349,6 +349,59 @@ TEST(lifted_blind_search_dl, lifted_search)
 }
 
 /*
+ * The lifted search exposes its stored states through
+ * pddlSearchNumStates() and pddlSearchGetNode() (dense IDs, the initial
+ * state without a parent, every other state with a stored parent),
+ * but pddlSearchGetFDRState() fails because there are no FDR states.
+ */
+TEST(lifted_search_states, lifted_search)
+{
+    pddl_lifted_heur_t *heur = pddlLiftedHeurBlind();
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.pddl.task = &C.pddl;
+    cfg.pddl.heur = heur;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    if (search == NULL){
+        // Tasks not supported by the lifted search
+        assert(pddlErrIsSet(&C.err));
+        pddlErrClear(&C.err);
+        pddlLiftedHeurDel(heur);
+        return;
+    }
+
+    assert(pddlSearchNumStates(search) == 0);
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    for (int step = 0; step < 20 && st == PDDL_SEARCH_CONT; ++step)
+        st = pddlSearchStep(search, &C.err);
+    assert(st != PDDL_SEARCH_ERR);
+
+    size_t num = pddlSearchNumStates(search);
+    assert(num >= 1);
+    for (size_t id = 0; id < num; ++id){
+        pddl_search_space_node_t node;
+        int ret = pddlSearchGetNode(search, id, &node);
+        assert(ret == 0);
+        assert(node.id == id);
+        if (id == 0){
+            assert(node.parent_id == PDDL_NO_STATE_ID);
+        }else{
+            assert(node.parent_id < num);
+        }
+    }
+
+    int fdr_state[1];
+    assert(!pddlErrIsSet(&C.err));
+    int ret = pddlSearchGetFDRState(search, 0, fdr_state, &C.err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&C.err));
+    pddlErrClear(&C.err);
+
+    pddlSearchDel(search);
+    pddlLiftedHeurDel(heur);
+}
+
+/*
  * Lifted blind transition-based A* finds an optimal plan (with the same
  * output as lifted_blind_search_dl), and its statistics satisfy the
  * identities of checkLiftedTransStat().

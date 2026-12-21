@@ -1,6 +1,7 @@
 #include "test.h"
 #include "context.h"
 #include <assert.h>
+#include <math.h>
 
 static void checkOpChangeState(const pddl_fdr_t *fdr,
                                const int *state,
@@ -193,6 +194,656 @@ TEST(pot_mg_strips_mutex_init, pot_mg_strips_init)
     pddlPotFree(&pot);
     pddlMutexPairsFree(&mutex);
     pddlMGStripsFree(&mg_strips);
+}
+
+/** Absolute tolerance of floating-point comparisons of backward
+ *  potentials */
+#define BW_EPS 1E-4
+/** Tolerance relative to the magnitude of the potentials, see bwTol() */
+#define BW_REL_EPS 1E-8
+
+/**
+ * Returns the tolerance of comparisons of sums of potentials of SOL on
+ * the states of FDR.
+ *
+ * The LP solver satisfies the constraints only up to a tolerance relative
+ * to the magnitude of the potentials. The potentials of facts
+ * unreachable from the initial state (e.g., in unsolvable tasks) reach
+ * the upper bound of the LP variables (1E7), so the error of a sum of
+ * var_size potentials can be far above BW_EPS.
+ */
+static double bwTol(const pddl_fdr_t *fdr, const pddl_pot_solution_t *sol)
+{
+    double maxabs = 0.;
+    for (int i = 0; i < sol->pot_size; ++i)
+        maxabs = fmax(maxabs, fabs(sol->pot[i]));
+    for (int i = 0; sol->op_pot != NULL && i < sol->op_pot_size; ++i)
+        maxabs = fmax(maxabs, fabs(sol->op_pot[i]));
+    return BW_EPS + BW_REL_EPS * maxabs * (fdr->var.var_size + 1);
+}
+
+/** Returns true if every variable changed by an operator (or a
+ *  conditional effect) is also set in its precondition */
+static pddl_bool_t fdrIsNormalized(const pddl_fdr_t *fdr)
+{
+    for (int oi = 0; oi < fdr->op.op_size; ++oi){
+        const pddl_fdr_op_t *op = fdr->op.op[oi];
+        for (int i = 0; i < op->eff.fact_size; ++i){
+            if (!pddlFDRPartStateIsSet(&op->pre, op->eff.fact[i].var))
+                return pddl_false;
+        }
+        for (int cei = 0; cei < op->cond_eff_size; ++cei){
+            const pddl_fdr_op_cond_eff_t *ce = op->cond_eff + cei;
+            for (int i = 0; i < ce->eff.fact_size; ++i){
+                if (!pddlFDRPartStateIsSet(&ce->pre, ce->eff.fact[i].var))
+                    return pddl_false;
+            }
+        }
+    }
+    return pddl_true;
+}
+
+/** Checks backward consistency of SOL on all transitions reachable from
+ *  STATE within DEPTH + 1 steps, up to the tolerance TOL */
+static void checkBwOpChangeState(const pddl_fdr_t *fdr,
+                                 const int *state,
+                                 const pddl_pot_solution_t *sol,
+                                 pddl_bool_t normalized,
+                                 double tol,
+                                 int depth)
+{
+    size_t state_size = sizeof(int) * fdr->var.var_size;
+    double hs = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, state);
+
+    for (int opi = 0; opi < fdr->op.op_size; ++opi){
+        const pddl_fdr_op_t *op = fdr->op.op[opi];
+        if (!pddlFDROpIsApplicable(op, state))
+            continue;
+
+        int *state2 = alloca(state_size);
+        pddlFDROpApplyOnState(op, fdr->var.var_size, state, state2);
+        double ht = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, state2);
+        // h(o[s]) - h(s) <= cost(o)
+        assert(ht - hs <= op->cost + tol);
+        if (sol->op_pot != NULL){
+            assert(sol->op_pot_size == fdr->op.op_size);
+            double q = sol->op_pot[opi];
+            // -Q(o) <= cost(o) and h(o[s]) + Q(o) <= h(s)
+            assert(-q <= op->cost + tol);
+            assert(ht + q <= hs + tol);
+            // In normalized tasks, the operator-potential is exact
+            if (normalized)
+                assert(fabs(ht + q - hs) <= tol);
+        }
+
+        if (depth > 0)
+            checkBwOpChangeState(fdr, state2, sol, normalized, tol,
+                                 depth - 1);
+    }
+}
+
+/** Checks that SOL lower-bounds the cost of the plan prefixes along the
+ *  plan stored in C.plan_file_path (if any), up to the tolerance TOL */
+static void checkBwPlan(const pddl_fdr_t *fdr,
+                        const pddl_pot_solution_t *sol,
+                        double tol)
+{
+    if (C.plan_file_path[0] == '\x0')
+        return;
+
+    pddl_plan_file_fdr_t plan;
+    int ret = pddlPlanFileFDRInit(&plan, fdr, C.plan_file_path, &C.err);
+    if (ret != 0){
+        pddlErrClear(&C.err);
+        return;
+    }
+
+    int g = 0;
+    for (int i = 0; i < plan.state_size; ++i){
+        double h = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var,
+                                                  plan.state[i]);
+        assert(h <= g + tol);
+        if (i < pddlIVecSize(&plan.op))
+            g += fdr->op.op[pddlIVecGet(&plan.op, i)]->cost;
+    }
+    pddlPlanFileFDRFree(&plan);
+}
+
+/** Runs all checks of a backward solution SOL of FDR */
+static void checkBw(const pddl_fdr_t *fdr, const pddl_pot_solution_t *sol)
+{
+    assert(sol->found);
+    assert(!sol->suboptimal);
+    assert(!sol->timed_out);
+    assert(!sol->error);
+    assert(sol->is_backward);
+    assert(sol->pot_size == fdr->var.global_id_size);
+
+    double tol = bwTol(fdr, sol);
+
+    // h(I) <= 0
+    double hinit = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, fdr->init);
+    assert(hinit <= tol);
+
+    size_t state_size = sizeof(int) * fdr->var.var_size;
+    int *state = alloca(state_size);
+    memcpy(state, fdr->init, state_size);
+    checkBwOpChangeState(fdr, state, sol, fdrIsNormalized(fdr), tol, 2);
+
+    checkBwPlan(fdr, sol, tol);
+}
+
+/** Solves POT with integer, real, and no operator-potentials, and checks
+ *  every solution with checkBw() */
+static void solveAndCheckBw(const pddl_pot_t *pot)
+{
+    for (int variant = 0; variant < 3; ++variant){
+        pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+        sol_cfg.op_pot = (variant < 2);
+        sol_cfg.op_pot_real = (variant == 1);
+
+        pddl_pot_solution_t sol;
+        pddlPotSolutionInit(&sol);
+        int ret = pddlPotSolve(pot, &sol_cfg, &sol, &C.err);
+        assert(ret == 0);
+        assert((sol.op_pot != NULL) == (variant < 2));
+        checkBw(&C.fdr, &sol);
+        pddlPotSolutionFree(&sol);
+    }
+}
+
+/*
+ * Backward potentials (from FDR, without disambiguation by mutexes other
+ * than the FDR variables) maximizing the average over all syntactic
+ * states: h(I) <= 0, backward consistency and exact operator-potentials
+ * in normalized tasks, and admissibility along the reference plan. A
+ * forward pot built from the same task gives forward solutions.
+ */
+TEST(pot_bw_all_states, pot_init)
+{
+    if (C.fdr.goal_is_unreachable || C.fdr.has_cond_eff)
+        return;
+
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &C.fdr;
+    cfg.backward = pddl_true;
+
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    assert(pot.backward);
+    assert(pot.c_init != NULL);
+    assert(pot.c_goal.c_size == 0);
+    assert(pddlIdxSetSize(&pot.maxpot.auxpot) == 0);
+    pddlPotSetObjFDRAllSyntacticStates(&pot, &C.fdr.var);
+    solveAndCheckBw(&pot);
+    pddlPotFree(&pot);
+
+    // A forward pot yields forward solutions
+    cfg.backward = pddl_false;
+    ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    assert(!pot.backward);
+    assert(pot.c_init == NULL);
+    assert(pddlIdxSetSize(&pot.minpot.auxpot) == 0);
+    pddlPotSetObjFDRAllSyntacticStates(&pot, &C.fdr.var);
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    pddl_pot_solution_t sol;
+    pddlPotSolutionInit(&sol);
+    ret = pddlPotSolve(&pot, &sol_cfg, &sol, &C.err);
+    assert(ret == 0);
+    assert(sol.found);
+    assert(!sol.is_backward);
+    pddlPotSolutionFree(&sol);
+    pddlPotFree(&pot);
+}
+
+/** Configurations of the backward pots of C.fdr under test */
+enum bw_conf {
+    /** Built from C.fdr (only the FDR variables as mutexes) */
+    BW_CONF_FDR = 0,
+    /** Built from MG-STRIPS with the mutexes from the mutex groups */
+    BW_CONF_MG_STRIPS,
+    /** Built from MG-STRIPS with the mutex groups and h^2 fw mutexes */
+    BW_CONF_MG_STRIPS_H2,
+    BW_CONF_SIZE,
+};
+
+/** A backward pot of C.fdr together with the input it references */
+struct bw_pot {
+    pddl_bool_t has_mg_strips;
+    pddl_mg_strips_t mg_strips;
+    pddl_mutex_pairs_t mutex;
+    pddl_pot_t pot;
+};
+
+/** Builds the backward pot of C.fdr in the configuration CONF.
+ *  Returns 0 on success, or -1 if pddlPotInit() proved the goal dead (BP
+ *  is then already freed) */
+static int bwPotInit(struct bw_pot *bp, enum bw_conf conf)
+{
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.backward = pddl_true;
+    bp->has_mg_strips = (conf != BW_CONF_FDR);
+    if (conf == BW_CONF_FDR){
+        cfg.fdr = &C.fdr;
+
+    }else{
+        pddlMGStripsInitFDR(&bp->mg_strips, &C.fdr);
+        pddlMutexPairsInitStrips(&bp->mutex, &bp->mg_strips.strips);
+        pddlMutexPairsAddMGroups(&bp->mutex, &bp->mg_strips.mg);
+        if (conf == BW_CONF_MG_STRIPS_H2){
+            int ret = pddlH2FwMutex(&bp->mg_strips.strips, &bp->mutex,
+                                    &C.err);
+            assert(ret == 0);
+        }
+        cfg.mg_strips = &bp->mg_strips;
+        cfg.mutex = &bp->mutex;
+    }
+
+    int ret = pddlPotInit(&bp->pot, &cfg);
+    if (ret != 0){
+        // Only the h^2 mutexes can prove the goal dead
+        assert(conf == BW_CONF_MG_STRIPS_H2);
+        if (bp->has_mg_strips){
+            pddlMutexPairsFree(&bp->mutex);
+            pddlMGStripsFree(&bp->mg_strips);
+        }
+        return -1;
+    }
+    assert(bp->pot.backward);
+    assert(pddlIdxSetSize(&bp->pot.maxpot.auxpot) == 0);
+    return 0;
+}
+
+static void bwPotFree(struct bw_pot *bp)
+{
+    pddlPotFree(&bp->pot);
+    if (bp->has_mg_strips){
+        pddlMutexPairsFree(&bp->mutex);
+        pddlMGStripsFree(&bp->mg_strips);
+    }
+}
+
+/** Solves the backward pot of C.fdr in the configuration CONF with the
+ *  all-syntactic-states objective and integer operator-potentials.
+ *  Returns 0 and fills SOL, or -1 if the goal was proved dead */
+static int bwPotSolveConf(enum bw_conf conf, pddl_pot_solution_t *sol)
+{
+    struct bw_pot bp;
+    if (bwPotInit(&bp, conf) != 0)
+        return -1;
+    pddlPotSetObjFDRAllSyntacticStates(&bp.pot, &C.fdr.var);
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    sol_cfg.op_pot = pddl_true;
+    pddlPotSolutionInit(sol);
+    int ret = pddlPotSolve(&bp.pot, &sol_cfg, sol, &C.err);
+    assert(ret == 0);
+    assert(sol->found);
+    assert(sol->is_backward);
+    bwPotFree(&bp);
+    return 0;
+}
+
+/** Builds the backward pot of C.fdr in the configuration CONF and checks
+ *  its solutions */
+static void potBwMGStrips(enum bw_conf conf)
+{
+    if (C.fdr.goal_is_unreachable || C.fdr.has_cond_eff)
+        return;
+
+    struct bw_pot bp;
+    if (bwPotInit(&bp, conf) != 0)
+        return;
+    pddlPotSetObjFDRAllSyntacticStates(&bp.pot, &C.fdr.var);
+    solveAndCheckBw(&bp.pot);
+    bwPotFree(&bp);
+}
+
+/*
+ * The checks of pot_bw_all_states for backward potentials from MG-STRIPS
+ * with disambiguation by the mutex groups (minP variables).
+ */
+TEST(pot_bw_mg_strips, pot_mg_strips_init)
+{
+    potBwMGStrips(BW_CONF_MG_STRIPS);
+}
+
+/*
+ * The checks of pot_bw_all_states for backward potentials from MG-STRIPS
+ * with disambiguation by the mutex groups and h^2 forward mutexes.
+ */
+TEST(pot_bw_mg_strips_mutex, pot_mg_strips_mutex_init)
+{
+    potBwMGStrips(BW_CONF_MG_STRIPS_H2);
+}
+
+/** Maximal number of steps of the uniform cost search in pot_bw_ucs */
+#define BW_UCS_MAX_STEPS 2000
+
+/*
+ * Backward potentials (all three configurations of bw_conf) underestimate
+ * the g-values of all states stored by a uniform cost search (blind A*)
+ * from the initial state limited to BW_UCS_MAX_STEPS steps: the g-value
+ * of a closed state is the cost of the cheapest path from the initial
+ * state, and the g-value of an open state is the cost of some path.
+ */
+TEST(pot_bw_ucs, pot_bw_all_states)
+{
+    if (C.fdr.goal_is_unreachable || C.fdr.has_cond_eff)
+        return;
+
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &C.fdr;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    for (int step = 0; step < BW_UCS_MAX_STEPS && st == PDDL_SEARCH_CONT;
+            ++step){
+        st = pddlSearchStep(search, &C.err);
+    }
+    assert(st != PDDL_SEARCH_ERR);
+
+    // The stored states and their g-values
+    int var_size = C.fdr.var.var_size;
+    int num = pddlSearchNumStates(search);
+    assert(num > 0);
+    int *states = PDDL_ALLOC_ARR(int, (size_t)num * var_size);
+    int *g = PDDL_ALLOC_ARR(int, num);
+    int num_closed = 0;
+    for (int id = 0; id < num; ++id){
+        pddl_search_space_node_t node;
+        int nret = pddlSearchGetNode(search, id, &node);
+        assert(nret == 0);
+        assert(pddlNumIsPlainInt(&node.g_value));
+        g[id] = node.g_value.val.i;
+        if (node.is_closed)
+            ++num_closed;
+        int ret = pddlSearchGetFDRState(search, id,
+                                        states + (size_t)id * var_size,
+                                        &C.err);
+        assert(ret == 0);
+    }
+    assert(num_closed > 0);
+    pddlSearchDel(search);
+
+    for (int conf = 0; conf < BW_CONF_SIZE; ++conf){
+        pddl_pot_solution_t sol;
+        if (bwPotSolveConf(conf, &sol) != 0)
+            continue;
+        double tol = bwTol(&C.fdr, &sol);
+        for (int id = 0; id < num; ++id){
+            const int *state = states + (size_t)id * var_size;
+            double h = pddlPotSolutionEvalFDRStateFlt(&sol, &C.fdr.var,
+                                                      state);
+            assert(h <= g[id] + tol);
+        }
+        pddlPotSolutionFree(&sol);
+    }
+
+    PDDL_FREE(states);
+    PDDL_FREE(g);
+}
+
+/** Number of random walks in pot_bw_random_walk */
+#define BW_RW_SAMPLES 500
+/** Maximal length of the random walks in pot_bw_random_walk */
+#define BW_RW_MAX_STEPS 100
+
+/*
+ * Backward potentials (all three configurations of bw_conf) underestimate
+ * the cost of random walks from the initial state to the sampled states.
+ */
+TEST(pot_bw_random_walk, pot_bw_all_states)
+{
+    if (C.fdr.goal_is_unreachable || C.fdr.has_cond_eff)
+        return;
+
+    int var_size = C.fdr.var.var_size;
+    int *states = PDDL_ALLOC_ARR(int, (size_t)BW_RW_SAMPLES * var_size);
+    int cost[BW_RW_SAMPLES];
+    pddl_random_walk_t rw;
+    pddlRandomWalkInitSeed(&rw, &C.fdr, NULL, 1234);
+    for (int i = 0; i < BW_RW_SAMPLES; ++i){
+        pddlRandomWalkSampleState(&rw, C.fdr.init, BW_RW_MAX_STEPS,
+                                  states + (size_t)i * var_size, cost + i);
+        assert(cost[i] >= 0);
+    }
+    pddlRandomWalkFree(&rw);
+
+    for (int conf = 0; conf < BW_CONF_SIZE; ++conf){
+        pddl_pot_solution_t sol;
+        if (bwPotSolveConf(conf, &sol) != 0)
+            continue;
+        double tol = bwTol(&C.fdr, &sol);
+        for (int i = 0; i < BW_RW_SAMPLES; ++i){
+            const int *state = states + (size_t)i * var_size;
+            double h = pddlPotSolutionEvalFDRStateFlt(&sol, &C.fdr.var,
+                                                      state);
+            assert(h <= cost[i] + tol);
+        }
+        pddlPotSolutionFree(&sol);
+    }
+    PDDL_FREE(states);
+}
+
+/** Terminator of (var, val) lists */
+#define END -1
+
+/** Sets the (var, val) pairs from the END-terminated list VV in PS */
+static void setPartState(pddl_fdr_part_state_t *ps, const int *vv)
+{
+    for (int i = 0; vv[i] != END; i += 2)
+        pddlFDRPartStateSet(ps, vv[i], vv[i + 1]);
+}
+
+/** Adds an operator to FDR; PRE and EFF are END-terminated lists of
+ *  (var, val) pairs. */
+static void addOp(pddl_fdr_t *fdr,
+                  const char *name,
+                  int cost,
+                  const int *pre,
+                  const int *eff)
+{
+    pddl_fdr_op_t *op = pddlFDROpNewEmpty();
+    op->name = PDDL_STRDUP(name);
+    op->cost = cost;
+    setPartState(&op->pre, pre);
+    setPartState(&op->eff, eff);
+    pddlFDROpsAddSteal(&fdr->op, op);
+}
+
+/*
+ * A tiny task: x in {0, 1, 2}, y in {0, 1}, the initial state (0, 0), the
+ * goal (2, 1), and the operators x01 (cost 1), x12 (cost 1), and y01
+ * (cost 2).
+ */
+static void tinyTaskInit(pddl_fdr_t *fdr)
+{
+    memset(fdr, 0, sizeof(*fdr));
+    pddlFDRVarsAdd(&fdr->var, 3);
+    pddlFDRVarsAdd(&fdr->var, 2);
+    fdr->init = PDDL_ZALLOC_ARR(int, 2);
+    pddlFDROpsInit(&fdr->op);
+    addOp(fdr, "x01", 1, (int[]){ 0, 0, END }, (int[]){ 0, 1, END });
+    addOp(fdr, "x12", 1, (int[]){ 0, 1, END }, (int[]){ 0, 2, END });
+    addOp(fdr, "y01", 2, (int[]){ 1, 0, END }, (int[]){ 1, 1, END });
+    pddlFDRPartStateInit(&fdr->goal);
+    setPartState(&fdr->goal, (int[]){ 0, 2, 1, 1, END });
+}
+
+/*
+ * pddlPotSetMinOpConsistencyConstr() panics on a backward pot.
+ */
+TEST_PANIC_ONCE(pot_bw_min_op_consistency)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.backward = pddl_true;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    pddlPotSetMinOpConsistencyConstr(&pot, 0);
+}
+
+/*
+ * pddlPotSetMinOpConsistencyConstrAll() panics on a backward pot.
+ */
+TEST_PANIC_ONCE(pot_bw_min_op_consistency_all)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.backward = pddl_true;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    pddlPotSetMinOpConsistencyConstrAll(&pot);
+}
+
+/*
+ * Backward potentials of the tiny task: h(I) <= 0, backward consistency,
+ * and exact operator-potentials (the task is normalized). The optimal
+ * value of the potentials of the goal state (2, 1), maximized as the
+ * objective, is the optimal cost 4. Skipped without an LP solver.
+ */
+TEST_ONCE(pot_bw_tiny)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    assert(fdrIsNormalized(&fdr));
+
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.backward = pddl_true;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    int goal_state[2] = { 2, 1 };
+    pddlPotSetObjFDRState(&pot, &fdr.var, goal_state);
+
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    sol_cfg.op_pot = pddl_true;
+    pddl_pot_solution_t sol;
+    pddlPotSolutionInit(&sol);
+    ret = pddlPotSolve(&pot, &sol_cfg, &sol, &C.err);
+    assert(ret == 0);
+    assert(sol.found);
+    assert(sol.is_backward);
+    assert(fabs(sol.objval - 4.) <= BW_EPS);
+    double hg = pddlPotSolutionEvalFDRStateFlt(&sol, &fdr.var, goal_state);
+    assert(fabs(hg - 4.) <= BW_EPS);
+    double hinit = pddlPotSolutionEvalFDRStateFlt(&sol, &fdr.var, fdr.init);
+    assert(hinit <= BW_EPS);
+
+    size_t state_size = sizeof(int) * fdr.var.var_size;
+    int *state = alloca(state_size);
+    memcpy(state, fdr.init, state_size);
+    checkBwOpChangeState(&fdr, state, &sol, pddl_true, BW_EPS, 3);
+
+    pddlPotSolutionFree(&sol);
+    pddlPotFree(&pot);
+    pddlFDRFree(&fdr);
+}
+
+/** Adds a solution with the given direction to SOLS */
+static void addDummySol(pddl_pot_solutions_t *sols,
+                        const pddl_fdr_t *fdr,
+                        double pot_value,
+                        pddl_bool_t is_backward)
+{
+    pddl_pot_solution_t sol;
+    pddlPotSolutionInit(&sol);
+    sol.found = pddl_true;
+    sol.is_backward = is_backward;
+    sol.pot_size = fdr->var.global_id_size;
+    sol.pot = PDDL_ALLOC_ARR(double, sol.pot_size);
+    for (int i = 0; i < sol.pot_size; ++i)
+        sol.pot[i] = pot_value;
+    pddlPotSolutionsAdd(sols, &sol);
+    pddlPotSolutionFree(&sol);
+}
+
+/** Checks the direction counters of SOLS */
+static void assertDirCounters(const pddl_pot_solutions_t *sols,
+                              int forward_size,
+                              int backward_size)
+{
+    assert(sols->forward_size == forward_size);
+    assert(sols->backward_size == backward_size);
+    assert(sols->forward_size + sols->backward_size == sols->sol_size);
+    int fw = 0, bw = 0;
+    for (int i = 0; i < sols->sol_size; ++i){
+        if (sols->sol[i].is_backward){
+            ++bw;
+        }else{
+            ++fw;
+        }
+    }
+    assert(fw == forward_size);
+    assert(bw == backward_size);
+}
+
+/*
+ * pddlPotSolutionsAdd() and pddlPotSolutionsRemoveWithTooLowHValue()
+ * keep the counters of forward and backward solutions up to date.
+ */
+TEST_ONCE(pot_solutions_direction_counters)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+
+    pddl_pot_solutions_t sols;
+    pddlPotSolutionsInit(&sols);
+    assertDirCounters(&sols, 0, 0);
+
+    // Forward only
+    addDummySol(&sols, &fdr, 1., pddl_false);
+    addDummySol(&sols, &fdr, 2., pddl_false);
+    assertDirCounters(&sols, 2, 0);
+    pddlPotSolutionsFree(&sols);
+
+    // Backward only
+    pddlPotSolutionsInit(&sols);
+    addDummySol(&sols, &fdr, 1., pddl_true);
+    assertDirCounters(&sols, 0, 1);
+    pddlPotSolutionsFree(&sols);
+
+    // Both; each state has two facts, so the h-value is 2 * pot_value
+    pddlPotSolutionsInit(&sols);
+    addDummySol(&sols, &fdr, 1., pddl_false);
+    addDummySol(&sols, &fdr, 3., pddl_true);
+    addDummySol(&sols, &fdr, 1., pddl_true);
+    addDummySol(&sols, &fdr, 3., pddl_false);
+    addDummySol(&sols, &fdr, 4., pddl_true);
+    assertDirCounters(&sols, 2, 3);
+
+    // Removes the solutions with h-value 2
+    pddlPotSolutionsRemoveWithTooLowHValue(&sols, &fdr.var, fdr.init, 3.);
+    assertDirCounters(&sols, 1, 2);
+
+    // Removes the solution with h-value 6
+    pddlPotSolutionsRemoveWithTooLowHValue(&sols, &fdr.var, fdr.init, 7.);
+    assertDirCounters(&sols, 0, 1);
+    assert(sols.sol[0].pot[0] == 4.);
+
+    // Removes everything
+    pddlPotSolutionsRemoveWithTooLowHValue(&sols, &fdr.var, fdr.init, 100.);
+    assertDirCounters(&sols, 0, 0);
+
+    // Adding after removal
+    addDummySol(&sols, &fdr, 1., pddl_true);
+    assertDirCounters(&sols, 0, 1);
+    pddlPotSolutionsFree(&sols);
+
+    pddlFDRFree(&fdr);
 }
 
 static double roundFlt(double v)
@@ -1076,3 +1727,35 @@ TEST(hpot_ensemble_mutex1, hpot_all)
     pddlPotSolutionsFree(&sols);
 }
 #endif
+
+/*
+ * pddlRandomWalkSampleState() returns the cost of the walk: in the tiny
+ * task, the state (x, y) is reached from (0, 0) only by x times an
+ * operator on x (cost 1 each) and y times y01 (cost 2), so the walk has
+ * x + y steps and the cost x + 2y. COST may be NULL.
+ */
+TEST_ONCE(random_walk_cost)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    pddl_random_walk_t rw;
+    pddlRandomWalkInitSeed(&rw, &fdr, NULL, 42);
+    int state[2];
+    int num_nonzero = 0;
+    for (int i = 0; i < 200; ++i){
+        int cost = -1;
+        int steps = pddlRandomWalkSampleState(&rw, fdr.init, 10, state,
+                                              &cost);
+        assert(steps == state[0] + state[1]);
+        assert(cost == state[0] + 2 * state[1]);
+        if (cost > 0)
+            ++num_nonzero;
+    }
+    assert(num_nonzero > 0);
+
+    int steps = pddlRandomWalkSampleState(&rw, fdr.init, 10, state, NULL);
+    assert(steps == state[0] + state[1]);
+
+    pddlRandomWalkFree(&rw);
+    pddlFDRFree(&fdr);
+}
