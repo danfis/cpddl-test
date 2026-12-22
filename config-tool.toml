@@ -2834,6 +2834,11 @@ symb-gbfs-fw-AI = ["symb-gbfs", "A+I", "none", "stdout"]
 symb-gbfs-fwbw-AI = ["symb-gbfs", "A+I", "blind", "stdout"]
 symb-gbfs-fw-AI-anytime = ["symb-gbfs", "A+I", "none", "<OUT>plan", "--anytime"]
 symb-gbfs-fwbw-AI-anytime = ["symb-gbfs", "A+I", "blind", "<OUT>plan", "--anytime"]
+symb-astar-bw-bwG = ["symb-astar", "none", "bw-G", "stdout"]
+symb-astar-bw-bwA = ["symb-astar", "none", "bw-A", "stdout"]
+symb-astar-fwbw-bwG = ["symb-astar", "blind", "bw-G", "stdout"]
+symb-astar-fwbw-bwG-nogs = ["symb-astar", "blind", "bw-G", "stdout", "--no-bw-goal-splitting"]
+symb-gbfs-bw-bwG-bwic = ["symb-gbfs", "none", "bw-G,bw-ic", "stdout"]
 
 
 # Requirements: map test name -> list of PDDL_{NAME} features that must be
@@ -2863,6 +2868,11 @@ symb-gbfs-fw-AI           = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI         = ["CUDD", "CPLEX"]
 symb-gbfs-fw-AI-anytime   = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI-anytime = ["CUDD", "CPLEX"]
+symb-astar-bw-bwG         = ["CUDD", "CPLEX"]
+symb-astar-bw-bwA         = ["CUDD", "CPLEX"]
+symb-astar-fwbw-bwG       = ["CUDD", "CPLEX"]
+symb-astar-fwbw-bwG-nogs  = ["CUDD", "CPLEX"]
+symb-gbfs-bw-bwG-bwic     = ["CUDD", "CPLEX"]
 
 
 # Disabled tasks: map test name -> list of tasks that will be skipped for
@@ -3120,6 +3130,11 @@ symb-astar-bw = "script:symb-optimal"
 symb-astar-fwbw = "script:symb-optimal"
 symb-gbfs-fw-AI = "script:plan-out-reduce-to-plan-found"
 symb-gbfs-fwbw-AI = "script:plan-out-reduce-to-plan-found"
+symb-astar-bw-bwG = "script:symb-optimal"
+symb-astar-bw-bwA = "script:symb-optimal"
+symb-astar-fwbw-bwG = "script:symb-optimal"
+symb-astar-fwbw-bwG-nogs = "script:symb-optimal"
+symb-gbfs-bw-bwG-bwic = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-ff-anytime = "script:plan-anytime-check"
 gplan-lazy-ff-anytime = "script:plan-anytime-check"
 gplan-tlazy-ff-anytime = "script:plan-anytime-check"

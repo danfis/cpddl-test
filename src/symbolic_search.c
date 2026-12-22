@@ -443,3 +443,209 @@ TEST_COND(symbolic_search_fwbw_gbfs_gc_I_gc_anyplan, symbolic_search, LP)
     symb_cfg.extract_cheapest_plan = pddl_false;
     run(&symb_cfg, pddl_false);
 }
+
+/** Returns the backward all-syntactic-states optimization criteria */
+static pddl_hpot_config_opt_t potOptBwA(void)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    return opt;
+}
+
+/** Returns the backward goal-states optimization criteria */
+static pddl_hpot_config_opt_t potOptBwG(void)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
+    return opt;
+}
+
+/** Returns the backward init-counting optimization criteria */
+static pddl_hpot_config_opt_t potOptBwIC(void)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE;
+    return opt;
+}
+
+/**
+ * Runs A* search with the backward heuristic BW_OPT in the backward
+ * direction, and with the forward A+I heuristic in the forward direction
+ * if FWBW is true. The optimal cost is asserted.
+ */
+static void runBwAstar(pddl_hpot_config_opt_t bw_opt,
+                       pddl_bool_t fwbw,
+                       pddl_bool_t goal_splitting)
+{
+    if (C.fdr.goal_is_unreachable)
+        return;
+
+    pddl_symbolic_search_config_t symb_cfg
+            = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_ASTAR;
+    symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    symb_cfg.fw.pot_heur = pddl_false;
+    pddl_hpot_config_opt_t fw_opt[] = { potOptAI() };
+    if (fwbw){
+        symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+        symb_cfg.fw.pot_heur = pddl_true;
+        symb_cfg.fw.pot_heur_config.opt = fw_opt;
+        symb_cfg.fw.pot_heur_config.opt_size = 1;
+    }
+    symb_cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    symb_cfg.bw.pot_heur = pddl_true;
+    pddl_hpot_config_opt_t bw_opts[] = { bw_opt };
+    symb_cfg.bw.pot_heur_config.opt = bw_opts;
+    symb_cfg.bw.pot_heur_config.opt_size = 1;
+    symb_cfg.bw.bw.use_goal_splitting = goal_splitting;
+    run(&symb_cfg, pddl_true);
+}
+
+/*
+ * Backward A* with the backward goal-states potential heuristic finds an
+ * optimal plan.
+ */
+TEST_COND(symbolic_search_bw_astar_bwG, symbolic_search, LP)
+{
+    runBwAstar(potOptBwG(), pddl_false, pddl_true);
+}
+
+/*
+ * Backward A* with the backward all-syntactic-states potential heuristic
+ * finds an optimal plan.
+ */
+TEST_COND(symbolic_search_bw_astar_bwA, symbolic_search, LP)
+{
+    runBwAstar(potOptBwA(), pddl_false, pddl_true);
+}
+
+/*
+ * Bidirectional A* with forward A+I and backward goal-states potential
+ * heuristics finds an optimal plan.
+ */
+TEST_COND(symbolic_search_fwbw_astar_AI_bwG, symbolic_search, LP)
+{
+    runBwAstar(potOptBwG(), pddl_true, pddl_true);
+}
+
+/*
+ * Bidirectional A* with forward A+I and backward all-syntactic-states
+ * potential heuristics finds an optimal plan.
+ */
+TEST_COND(symbolic_search_fwbw_astar_AI_bwA, symbolic_search, LP)
+{
+    runBwAstar(potOptBwA(), pddl_true, pddl_true);
+}
+
+/*
+ * Backward A* with the backward goal-states potential heuristic and
+ * without goal splitting (all goal states start with the lower bound h_G,
+ * so the heuristic is inconsistent) finds an optimal plan.
+ */
+TEST_COND(symbolic_search_bw_astar_bwG_no_goal_split, symbolic_search, LP)
+{
+    runBwAstar(potOptBwG(), pddl_false, pddl_false);
+}
+
+/*
+ * Bidirectional A* with forward A+I and backward goal-states potential
+ * heuristics, without goal splitting, finds an optimal plan.
+ */
+TEST_COND(symbolic_search_fwbw_astar_AI_bwG_no_goal_split, symbolic_search, LP)
+{
+    runBwAstar(potOptBwG(), pddl_true, pddl_false);
+}
+
+/*
+ * Backward GBFS with the backward goal-states and init-counting heuristics
+ * finds a valid plan.
+ */
+TEST_COND(symbolic_search_bw_gbfs_bwG_bwic, symbolic_search, LP)
+{
+    if (C.fdr.goal_is_unreachable)
+        return;
+
+    pddl_symbolic_search_config_t symb_cfg
+            = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_GBFS;
+    symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    symb_cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_GBFS;
+    symb_cfg.fw.pot_heur = pddl_false;
+    symb_cfg.bw.pot_heur = pddl_true;
+    pddl_hpot_config_opt_t bw_opt[] = { potOptBwG(), potOptBwIC() };
+    symb_cfg.bw.pot_heur_config.opt = bw_opt;
+    symb_cfg.bw.pot_heur_config.opt_size = 2;
+    run(&symb_cfg, pddl_false);
+}
+
+/**
+ * Asserts that pddlSymbolicSearchNew() fails on SYMB_CFG with an error
+ * message containing MSG. The only exception are tasks where potentials
+ * prove the task unsolvable before the configuration is checked: then the
+ * search must report the task unsolvable.
+ */
+static void assertSearchNewFails(pddl_symbolic_search_config_t *symb_cfg,
+                                 const char *msg)
+{
+    symb_cfg->fdr = &C.fdr;
+    assert(!pddlErrIsSet(&C.err));
+    pddl_symbolic_search_t *s = pddlSymbolicSearchNew(symb_cfg, &C.err);
+    if (s != NULL){
+        assert(!pddlErrIsSet(&C.err));
+        pddl_symbolic_search_status_t st;
+        st = pddlSymbolicSearchInitStep(s, &C.err);
+        assert(st == PDDL_SYMBOLIC_SEARCH_STATUS_UNSOLVABLE);
+        pddlSymbolicSearchDel(s);
+        return;
+    }
+
+    assert(pddlErrIsSet(&C.err));
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    pddlErrPrint(&C.err, 0, fout);
+    long size = ftell(fout);
+    assert(size > 0);
+    char *buf = calloc(size + 1, 1);
+    assert(buf != NULL);
+    rewind(fout);
+    size_t nread = fread(buf, 1, size, fout);
+    assert(nread == (size_t)size);
+    fclose(fout);
+    assert(strstr(buf, msg) != NULL);
+    free(buf);
+    pddlErrClear(&C.err);
+}
+
+/*
+ * A backward potential heuristic in the forward direction is rejected by
+ * pddlSymbolicSearchNew().
+ */
+TEST_COND(symbolic_search_fw_backward_err, symbolic_search, LP)
+{
+    pddl_symbolic_search_config_t symb_cfg
+            = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_ASTAR;
+    symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    symb_cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    symb_cfg.fw.pot_heur = pddl_true;
+    pddl_hpot_config_opt_t fw_opt[] = { potOptBwG() };
+    symb_cfg.fw.pot_heur_config.opt = fw_opt;
+    symb_cfg.fw.pot_heur_config.opt_size = 1;
+    symb_cfg.bw.pot_heur = pddl_false;
+    assertSearchNewFails(&symb_cfg, "cannot be used in the forward direction");
+}
+
+/*
+ * A configuration mixing forward and backward potential heuristics is
+ * rejected by pddlSymbolicSearchNew().
+ */
+TEST_COND(symbolic_search_bw_mixed_err, symbolic_search, LP)
+{
+    pddl_symbolic_search_config_t symb_cfg
+            = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_ASTAR;
+    symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    symb_cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    symb_cfg.fw.pot_heur = pddl_false;
+    symb_cfg.bw.pot_heur = pddl_true;
+    pddl_hpot_config_opt_t bw_opt[] = { potOptI(), potOptBwG() };
+    symb_cfg.bw.pot_heur_config.opt = bw_opt;
+    symb_cfg.bw.pot_heur_config.opt_size = 2;
+    assertSearchNewFails(&symb_cfg, "Mixing forward and backward");
+}
