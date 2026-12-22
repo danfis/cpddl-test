@@ -460,6 +460,16 @@ static pddl_hpot_config_opt_t potOptBwG(void)
     return opt;
 }
 
+/** Returns the backward all-syntactic-states optimization criteria
+ *  preserving the maximal goal-states lower bound */
+static pddl_hpot_config_opt_t potOptBwAG(void)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    opt.add_goal_constr = pddl_true;
+    return opt;
+}
+
 /** Returns the backward init-counting optimization criteria */
 static pddl_hpot_config_opt_t potOptBwIC(void)
 {
@@ -534,6 +544,24 @@ TEST_COND(symbolic_search_fwbw_astar_AI_bwG, symbolic_search, LP)
 TEST_COND(symbolic_search_fwbw_astar_AI_bwA, symbolic_search, LP)
 {
     runBwAstar(potOptBwA(), pddl_true, pddl_true);
+}
+
+/*
+ * Backward A* with the backward all-syntactic-states potential heuristic
+ * preserving the maximal goal-states lower bound finds an optimal plan.
+ */
+TEST_COND(symbolic_search_bw_astar_bwAG, symbolic_search, LP)
+{
+    runBwAstar(potOptBwAG(), pddl_false, pddl_true);
+}
+
+/*
+ * Bidirectional A* with forward A+I and backward bw-A+G potential
+ * heuristics finds an optimal plan.
+ */
+TEST_COND(symbolic_search_fwbw_astar_AI_bwAG, symbolic_search, LP)
+{
+    runBwAstar(potOptBwAG(), pddl_true, pddl_true);
 }
 
 /*

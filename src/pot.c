@@ -1953,15 +1953,16 @@ static void checkBwGoalStatesPlan(const pddl_pot_solution_t *sol)
     pddlPlanFileFDRFree(&plan);
 }
 
-/** Checks that the objective value of the goal-states solution SOL equals
- *  sum_V min_{f in D_G(V)} P(f) where D_G(V) is the goal fact if V is in
- *  the goal, and all values of V otherwise (no disambiguation) */
-static void checkBwGoalStatesObjval(const pddl_pot_solution_t *sol)
+/** Returns sum_V min_{f in D_G(V)} P(f) of FDR for the potentials of SOL,
+ *  where D_G(V) is the goal fact if V is in the goal, and all values of V
+ *  otherwise (no disambiguation) */
+static double goalStatesSum(const pddl_fdr_t *fdr,
+                            const pddl_pot_solution_t *sol)
 {
-    const pddl_fdr_vars_t *vars = &C.fdr.var;
+    const pddl_fdr_vars_t *vars = &fdr->var;
     double sum = 0.;
     for (int var = 0; var < vars->var_size; ++var){
-        int goal_val = pddlFDRPartStateGet(&C.fdr.goal, var);
+        int goal_val = pddlFDRPartStateGet(&fdr->goal, var);
         if (goal_val >= 0){
             sum += sol->pot[vars->var[var].val[goal_val].global_id];
         }else{
@@ -1973,7 +1974,120 @@ static void checkBwGoalStatesObjval(const pddl_pot_solution_t *sol)
             sum += m;
         }
     }
+    return sum;
+}
+
+/** Checks that the objective value of the goal-states solution SOL equals
+ *  goalStatesSum() */
+static void checkBwGoalStatesObjval(const pddl_pot_solution_t *sol)
+{
+    double sum = goalStatesSum(&C.fdr, sol);
     assert(fabs(sol->objval - sum) <= bwTol(&C.fdr, sol));
+}
+
+/** Solves POT without operator-potentials into SOL */
+static void potSolveSol(const pddl_pot_t *pot, pddl_pot_solution_t *sol)
+{
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    pddlPotSolutionInit(sol);
+    int ret = pddlPotSolve(pot, &sol_cfg, sol, &C.err);
+    assert(ret == 0);
+    assert(sol->found);
+}
+
+/*
+ * The goal-states lower bound constraint on the tiny task with the goal
+ * x = 2, whose goal-states maximum is 2 (see pot_bw_goal_states_tiny),
+ * with the all-syntactic-states objective:
+ * - with RHS 2, the solution has the goal-states sum at least 2 and the
+ *   objective value is not higher than without the constraint;
+ * - with RHS 3, above the maximum, the LP is infeasible;
+ * - after the reset, the objective value is the unconstrained one again.
+ * Skipped without an LP solver.
+ */
+TEST_ONCE(pot_bw_goal_states_lb_tiny)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    pddl_fdr_t fdr;
+    tinyTaskGoalXInit(&fdr);
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.backward = pddl_true;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    pddlPotSetObjFDRAllSyntacticStates(&pot, &fdr.var);
+
+    pddl_pot_solution_t sol0;
+    potSolveSol(&pot, &sol0);
+
+    pddlPotSetGoalStatesLowerBoundConstr(&pot, 2.);
+    pddl_pot_solution_t sol;
+    potSolveSol(&pot, &sol);
+    assert(goalStatesSum(&fdr, &sol) >= 2. - bwTol(&fdr, &sol));
+    assert(sol.objval <= sol0.objval + bwTol(&fdr, &sol0));
+    pddlPotSolutionFree(&sol);
+
+    // The constraint replaces the previous one
+    pddlPotSetGoalStatesLowerBoundConstr(&pot, 3.);
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    pddlPotSolutionInit(&sol);
+    ret = pddlPotSolve(&pot, &sol_cfg, &sol, &C.err);
+    assert(ret != 0);
+    assert(!sol.found);
+    assert(!sol.error);
+    pddlPotSolutionFree(&sol);
+
+    pddlPotResetGoalStatesLowerBoundConstr(&pot);
+    potSolveSol(&pot, &sol);
+    assert(fabs(sol.objval - sol0.objval) <= bwTol(&fdr, &sol0));
+    pddlPotSolutionFree(&sol);
+
+    pddlPotSolutionFree(&sol0);
+    pddlPotFree(&pot);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * The goal-states lower bound constraint works also in a forward pot
+ * (without disambiguation): with the all-syntactic-states objective and
+ * the constraint with RHS 0, which the zero potentials satisfy, the LP is
+ * solved, the goal-states sum is at least 0, and the objective value is
+ * not higher than without the constraint. After the reset, the objective
+ * value is the unconstrained one again.
+ */
+TEST(pot_goal_states_lb, pot)
+{
+    if (C.fdr.goal_is_unreachable)
+        return;
+
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &C.fdr;
+    pddl_pot_t pot;
+    if (pddlPotInit(&pot, &cfg) != 0)
+        return;
+    pddlPotSetObjFDRAllSyntacticStates(&pot, &C.fdr.var);
+
+    pddl_pot_solution_t sol0;
+    potSolveSol(&pot, &sol0);
+    assert(!sol0.is_backward);
+
+    pddlPotSetGoalStatesLowerBoundConstr(&pot, 0.);
+    pddl_pot_solution_t sol;
+    potSolveSol(&pot, &sol);
+    assert(goalStatesSum(&C.fdr, &sol) >= -bwTol(&C.fdr, &sol));
+    assert(sol.objval <= sol0.objval + bwTol(&C.fdr, &sol0));
+    pddlPotSolutionFree(&sol);
+
+    pddlPotResetGoalStatesLowerBoundConstr(&pot);
+    potSolveSol(&pot, &sol);
+    assert(fabs(sol.objval - sol0.objval) <= bwTol(&C.fdr, &sol0));
+    pddlPotSolutionFree(&sol);
+
+    pddlPotSolutionFree(&sol0);
+    pddlPotFree(&pot);
 }
 
 /** Runs pddlHPot() with CFG, whose criteria are all backward, with
@@ -2109,6 +2223,85 @@ TEST(hpot_bw_goal_states_no_disamb, hpot)
     hcfg.disambiguation = pddl_false;
     hopt.type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
     hpotBwRun(&hcfg, checkBwGoalStatesNoDisamb);
+}
+
+/*
+ * Backward potentials maximizing the average h-value over all syntactic
+ * states while preserving the maximal goal-states lower bound: every
+ * solution is backward and passes the checks of backward potentials.
+ */
+TEST(hpot_bw_all_states_cgoal, hpot)
+{
+    hopt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    hopt.add_goal_constr = pddl_true;
+    hpotBwRun(&hcfg, NULL);
+}
+
+/** Runs pddlHPot() with CFG consisting of one backward criterion and
+ *  stores its solution in SOLS. Returns false (with SOLS freed) if the
+ *  task was proved unsolvable. */
+static pddl_bool_t hpotBwRun1(const pddl_hpot_config_t *cfg,
+                              pddl_pot_solutions_t *sols)
+{
+    pddlPotSolutionsInit(sols);
+    pddl_hpot_status_t st = pddlHPot(sols, cfg, &C.err);
+    switch (st){
+    case PDDL_HPOT_ERR:
+        pddlErrPrint(&C.err, 1, stderr);
+        assert(0);
+        break;
+    case PDDL_HPOT_NOT_FOUND:
+        // Zero potentials are always a solution of a backward LP
+        assert(0);
+        break;
+    case PDDL_HPOT_UNSOLVABLE:
+        pddlPotSolutionsFree(sols);
+        return pddl_false;
+    case PDDL_HPOT_FOUND:
+        break;
+    }
+    assert(sols->sol_size == 1);
+    assert(sols->sol[0].is_backward);
+    return pddl_true;
+}
+
+/*
+ * Same as hpot_bw_all_states_cgoal without disambiguation, where the
+ * goal-states sum of every solution is checked against the maximum x of
+ * the goal-states objective computed with the same configuration: it is
+ * at least x minus the largest relaxation of the constraint (8 * 0.125).
+ */
+TEST(hpot_bw_all_states_cgoal_no_disamb, hpot)
+{
+    static const pddl_hpot_op_pot_t op_pots[] = {
+        PDDL_HPOT_OP_POT_INT,
+        PDDL_HPOT_OP_POT_REAL,
+        PDDL_HPOT_OP_POT_NONE,
+    };
+    for (int i = 0; i < 3; ++i){
+        pddl_hpot_config_t cfg = hcfg;
+        cfg.disambiguation = pddl_false;
+        cfg.op_pot = op_pots[i];
+
+        pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+        opt.type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
+        cfg.opt = &opt;
+        pddl_pot_solutions_t sols;
+        if (!hpotBwRun1(&cfg, &sols))
+            return;
+        double x = sols.sol[0].objval;
+        pddlPotSolutionsFree(&sols);
+
+        opt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+        opt.add_goal_constr = pddl_true;
+        pddl_bool_t found = hpotBwRun1(&cfg, &sols);
+        assert(found);
+        const pddl_pot_solution_t *sol = sols.sol;
+        checkBw(&C.fdr, sol);
+        double g = goalStatesSum(&C.fdr, sol);
+        assert(g >= x - 1. - bwTol(&C.fdr, sol));
+        pddlPotSolutionsFree(&sols);
+    }
 }
 
 /*
@@ -2264,6 +2457,44 @@ TEST(hpot_config_check_bw_add_state_constr, hpot)
 
         opt2.add_state_constr.state.type = PDDL_HPOT_STATE_CUSTOM;
         opt2.add_state_constr.state.fdr_state = C.fdr.init;
+        configCheckFails(&cfg2);
+    }
+}
+
+/*
+ * .add_goal_constr is accepted only by the backward all-syntactic-states
+ * criterion, and only without .add_state_constr.
+ */
+TEST(hpot_config_check_add_goal_constr, hpot)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    opt.add_goal_constr = pddl_true;
+    pddl_hpot_config_t cfg = hcfg;
+    cfg.opt = &opt;
+    configCheckOk(&cfg);
+
+    opt.add_state_constr.state.type = PDDL_HPOT_STATE_CUSTOM;
+    opt.add_state_constr.state.fdr_state = C.fdr.init;
+    configCheckFails(&cfg);
+
+    static const pddl_hpot_opt_type_t types[] = {
+        PDDL_HPOT_OPT_STATE_TYPE,
+        PDDL_HPOT_OPT_ALL_SYNTACTIC_STATES_TYPE,
+        PDDL_HPOT_OPT_BW_STATE_TYPE,
+        PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE,
+        PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE,
+    };
+    for (int i = 0; i < (int)(sizeof(types) / sizeof(types[0])); ++i){
+        pddl_hpot_config_opt_t opt2 = PDDL_HPOT_CONFIG_OPT_INIT;
+        opt2.type = types[i];
+        opt2.state.type = PDDL_HPOT_STATE_CUSTOM;
+        opt2.state.fdr_state = C.fdr.init;
+        pddl_hpot_config_t cfg2 = hcfg;
+        cfg2.opt = &opt2;
+        configCheckOk(&cfg2);
+
+        opt2.add_goal_constr = pddl_true;
         configCheckFails(&cfg2);
     }
 }
