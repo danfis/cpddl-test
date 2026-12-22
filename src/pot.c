@@ -309,6 +309,80 @@ static void checkBwPlan(const pddl_fdr_t *fdr,
     pddlPlanFileFDRFree(&plan);
 }
 
+/**
+ * Checks the backward operator-potential heuristic of SOL along the plan
+ * stored in C.plan_file_path. Nothing is checked if there is no plan or
+ * SOL has no operator potentials.
+ *
+ * The heuristic starts with h^P of the last (goal) state of the plan and
+ * goes backwards over the plan adding the operator potential of each
+ * operator. For every state s_i of the plan with the h-value h_i:
+ * - if ADMISSIBLE is true, h_i <= g_i (the cost of the plan prefix) and
+ *   h_i <= h^P(s_i);
+ * - if ADMISSIBLE is false (init-count), h_i is at most the number of
+ *   variables of s_i not set to their initial values;
+ * - in normalized tasks, h_i = h^P(s_i).
+ * TOL is the tolerance of a single step; it is multiplied by the number
+ * of summed values.
+ */
+static void checkBwOpPotPlan(const pddl_fdr_t *fdr,
+                             const pddl_pot_solution_t *sol,
+                             pddl_bool_t admissible,
+                             double tol)
+{
+    if (C.plan_file_path[0] == '\x0' || sol->op_pot == NULL)
+        return;
+
+    pddl_plan_file_fdr_t plan;
+    int ret = pddlPlanFileFDRInit(&plan, fdr, C.plan_file_path, &C.err);
+    if (ret != 0){
+        pddlErrClear(&C.err);
+        return;
+    }
+    int n = plan.state_size;
+    assert(n >= 1);
+    assert(pddlIVecSize(&plan.op) == n - 1);
+    assert(sol->op_pot_size == fdr->op.op_size);
+
+    // g[i] is the cost of the plan prefix leading to plan.state[i]
+    int *g = PDDL_ALLOC_ARR(int, n);
+    g[0] = 0;
+    for (int i = 0; i < n - 1; ++i)
+        g[i + 1] = g[i] + fdr->op.op[pddlIVecGet(&plan.op, i)]->cost;
+
+    pddl_bool_t normalized = fdrIsNormalized(fdr);
+    double h = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var,
+                                              plan.state[n - 1]);
+    for (int i = n - 1; i >= 0; --i){
+        // The operator plan.op[i] leads from plan.state[i] to
+        // plan.state[i + 1]
+        if (i < n - 1)
+            h += sol->op_pot[pddlIVecGet(&plan.op, i)];
+        double step_tol = tol * (n - i);
+        const int *state = plan.state[i];
+        double hp = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, state);
+
+        if (admissible){
+            assert(h <= g[i] + step_tol);
+            assert(h <= hp + step_tol);
+
+        }else{
+            int num_diff = 0;
+            for (int var = 0; var < fdr->var.var_size; ++var){
+                if (state[var] != fdr->init[var])
+                    ++num_diff;
+            }
+            assert(h <= num_diff + step_tol);
+        }
+
+        if (normalized)
+            assert(fabs(h - hp) <= step_tol);
+    }
+
+    PDDL_FREE(g);
+    pddlPlanFileFDRFree(&plan);
+}
+
 /** Runs all checks of a backward solution SOL of FDR */
 static void checkBw(const pddl_fdr_t *fdr, const pddl_pot_solution_t *sol)
 {
@@ -331,6 +405,7 @@ static void checkBw(const pddl_fdr_t *fdr, const pddl_pot_solution_t *sol)
     checkBwOpChangeState(fdr, state, sol, fdrIsNormalized(fdr), tol, 2);
 
     checkBwPlan(fdr, sol, tol);
+    checkBwOpPotPlan(fdr, sol, pddl_true, tol);
 }
 
 /** Solves POT with integer, real, and no operator-potentials, and checks
@@ -1758,4 +1833,638 @@ TEST_ONCE(random_walk_cost)
 
     pddlRandomWalkFree(&rw);
     pddlFDRFree(&fdr);
+}
+
+/** Inits the tiny task (see tinyTaskInit()) with the goal x = 2 only, so
+ *  that D_G(y) = {y = 0, y = 1} */
+static void tinyTaskGoalXInit(pddl_fdr_t *fdr)
+{
+    tinyTaskInit(fdr);
+    pddlFDRPartStateFree(&fdr->goal);
+    pddlFDRPartStateInit(&fdr->goal);
+    setPartState(&fdr->goal, (int[]){ 0, 2, END });
+}
+
+/** Solves POT without operator-potentials and returns the objective
+ *  value */
+static double potSolveObjval(const pddl_pot_t *pot)
+{
+    pddl_pot_solve_config_t sol_cfg = PDDL_POT_SOLVE_CONFIG_INIT;
+    pddl_pot_solution_t sol;
+    pddlPotSolutionInit(&sol);
+    int ret = pddlPotSolve(pot, &sol_cfg, &sol, &C.err);
+    assert(ret == 0);
+    assert(sol.found);
+    assert(sol.is_backward);
+    double objval = sol.objval;
+    pddlPotSolutionFree(&sol);
+    return objval;
+}
+
+/*
+ * The goal-states objective on the tiny task with the goal x = 2: it is
+ * P(x=2) + minP({y=0, y=1}), whose maximum is 2, the cost of the cheapest
+ * goal state (2, 0). The minP variable of D_G(y) is added by the first
+ * call of pddlPotSetObjGoalStates() and reused by the next ones, also
+ * after the objective was changed in between. Skipped without an LP
+ * solver.
+ */
+TEST_ONCE(pot_bw_goal_states_tiny)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    pddl_fdr_t fdr;
+    tinyTaskGoalXInit(&fdr);
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.backward = pddl_true;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+
+    // All preconditions are single facts, so there is no auxiliary
+    // variable before the objective is set
+    assert(pot.var_size == fdr.var.global_id_size);
+    pddlPotSetObjGoalStates(&pot);
+    assert(pot.var_size == fdr.var.global_id_size + 1);
+    assert(fabs(potSolveObjval(&pot) - 2.) <= BW_EPS);
+
+    // A solve with another objective in between
+    pddlPotSetObjFDRAllSyntacticStates(&pot, &fdr.var);
+    potSolveObjval(&pot);
+
+    pddlPotSetObjGoalStates(&pot);
+    assert(pot.var_size == fdr.var.global_id_size + 1);
+    assert(fabs(potSolveObjval(&pot) - 2.) <= BW_EPS);
+
+    pddlPotFree(&pot);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * pddlPotSetObjGoalStates() panics on a forward pot.
+ */
+TEST_PANIC_ONCE(pot_fw_set_obj_goal_states)
+{
+    pddl_fdr_t fdr;
+    tinyTaskGoalXInit(&fdr);
+    pddl_pot_config_t cfg = PDDL_POT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    pddl_pot_t pot;
+    int ret = pddlPotInit(&pot, &cfg);
+    assert(ret == 0);
+    pddlPotSetObjGoalStates(&pot);
+}
+
+/** Stores into STATE the state reached from the initial state by the
+ *  first applicable operator, or the initial state if there is none */
+static void stateAfterOneOp(int *state)
+{
+    const pddl_fdr_t *fdr = &C.fdr;
+    for (int opi = 0; opi < fdr->op.op_size; ++opi){
+        const pddl_fdr_op_t *op = fdr->op.op[opi];
+        if (pddlFDROpIsApplicable(op, fdr->init)){
+            pddlFDROpApplyOnState(op, fdr->var.var_size, fdr->init, state);
+            return;
+        }
+    }
+    memcpy(state, fdr->init, sizeof(int) * fdr->var.var_size);
+}
+
+/** Checks that the objective value of the goal-states solution SOL is at
+ *  most h^P of the last state of the plan in C.plan_file_path (if any),
+ *  which is a reachable goal state */
+static void checkBwGoalStatesPlan(const pddl_pot_solution_t *sol)
+{
+    if (C.plan_file_path[0] == '\x0')
+        return;
+
+    pddl_plan_file_fdr_t plan;
+    int ret = pddlPlanFileFDRInit(&plan, &C.fdr, C.plan_file_path, &C.err);
+    if (ret != 0){
+        pddlErrClear(&C.err);
+        return;
+    }
+    assert(plan.state_size > 0);
+    double hg = pddlPotSolutionEvalFDRStateFlt(sol, &C.fdr.var,
+                                               plan.state[plan.state_size - 1]);
+    assert(sol->objval <= hg + bwTol(&C.fdr, sol));
+    pddlPlanFileFDRFree(&plan);
+}
+
+/** Checks that the objective value of the goal-states solution SOL equals
+ *  sum_V min_{f in D_G(V)} P(f) where D_G(V) is the goal fact if V is in
+ *  the goal, and all values of V otherwise (no disambiguation) */
+static void checkBwGoalStatesObjval(const pddl_pot_solution_t *sol)
+{
+    const pddl_fdr_vars_t *vars = &C.fdr.var;
+    double sum = 0.;
+    for (int var = 0; var < vars->var_size; ++var){
+        int goal_val = pddlFDRPartStateGet(&C.fdr.goal, var);
+        if (goal_val >= 0){
+            sum += sol->pot[vars->var[var].val[goal_val].global_id];
+        }else{
+            double m = INFINITY;
+            for (int val = 0; val < vars->var[var].val_size; ++val){
+                int id = vars->var[var].val[val].global_id;
+                m = fmin(m, sol->pot[id]);
+            }
+            sum += m;
+        }
+    }
+    assert(fabs(sol->objval - sum) <= bwTol(&C.fdr, sol));
+}
+
+/** Runs pddlHPot() with CFG, whose criteria are all backward, with
+ *  integer, real, and no operator-potentials. Every returned solution
+ *  must pass checkBw() and CHECK (if non-NULL). */
+static void hpotBwRun(const pddl_hpot_config_t *_cfg,
+                      void (*check)(const pddl_pot_solution_t *sol))
+{
+    static const pddl_hpot_op_pot_t op_pots[] = {
+        PDDL_HPOT_OP_POT_INT,
+        PDDL_HPOT_OP_POT_REAL,
+        PDDL_HPOT_OP_POT_NONE,
+    };
+    for (int i = 0; i < 3; ++i){
+        pddl_hpot_config_t cfg = *_cfg;
+        cfg.op_pot = op_pots[i];
+
+        pddl_pot_solutions_t sols;
+        pddlPotSolutionsInit(&sols);
+        pddl_hpot_status_t st = pddlHPot(&sols, &cfg, &C.err);
+        switch (st){
+        case PDDL_HPOT_ERR:
+            pddlErrPrint(&C.err, 1, stderr);
+            assert(0);
+            break;
+        case PDDL_HPOT_NOT_FOUND:
+            // Zero potentials are always a solution of a backward LP
+            assert(0);
+            break;
+        case PDDL_HPOT_UNSOLVABLE:
+            assert(sols.unsolvable);
+            assert(sols.sol_size == 0);
+            pddlPotSolutionsFree(&sols);
+            return;
+        case PDDL_HPOT_FOUND:
+            break;
+        }
+
+        assert(sols.sol_size == cfg.opt_size);
+        assert(sols.backward_size == sols.sol_size);
+        assert(sols.forward_size == 0);
+        for (int si = 0; si < sols.sol_size; ++si){
+            const pddl_pot_solution_t *sol = sols.sol + si;
+            assert(sol->is_backward);
+            pddl_bool_t has_op_pot = (cfg.op_pot != PDDL_HPOT_OP_POT_NONE);
+            assert((sol->op_pot != NULL) == has_op_pot);
+            checkBw(&C.fdr, sol);
+            if (check != NULL)
+                check(sol);
+        }
+        pddlPotSolutionsFree(&sols);
+    }
+}
+
+static int bw_state[1024];
+
+/** The objective value of a BW state solution is the h-value of
+ *  bw_state */
+static void checkBwStateObjval(const pddl_pot_solution_t *sol)
+{
+    double h = pddlPotSolutionEvalFDRStateFlt(sol, &C.fdr.var, bw_state);
+    assert(fabs(sol->objval - h) <= bwTol(&C.fdr, sol));
+}
+
+/*
+ * Backward potentials maximizing the h-value of the state reached by one
+ * operator from the initial state: every solution is backward, passes the
+ * checks of backward potentials, and its objective value is the h-value
+ * of the state.
+ */
+TEST(hpot_bw_state, hpot)
+{
+    assert(C.fdr.var.var_size <= 1024);
+    stateAfterOneOp(bw_state);
+    hopt.type = PDDL_HPOT_OPT_BW_STATE_TYPE;
+    hopt.state.type = PDDL_HPOT_STATE_CUSTOM;
+    hopt.state.fdr_state = bw_state;
+    hpotBwRun(&hcfg, checkBwStateObjval);
+}
+
+/*
+ * Backward potentials maximizing the average h-value over all syntactic
+ * states: every solution is backward and passes the checks of backward
+ * potentials.
+ */
+TEST(hpot_bw_all_states, hpot)
+{
+    hopt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    hpotBwRun(&hcfg, NULL);
+}
+
+/*
+ * Same as hpot_bw_all_states, with the additional constraint on the
+ * h-value of the state reached by one operator from the initial state.
+ */
+TEST(hpot_bw_all_states_cstate, hpot)
+{
+    assert(C.fdr.var.var_size <= 1024);
+    stateAfterOneOp(bw_state);
+    hopt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    hopt.add_state_constr.state.type = PDDL_HPOT_STATE_CUSTOM;
+    hopt.add_state_constr.state.fdr_state = bw_state;
+    hopt.add_state_constr.coef = 0.5;
+    hpotBwRun(&hcfg, NULL);
+}
+
+/*
+ * Backward potentials maximizing the goal-states objective (with
+ * disambiguation): every solution is backward, passes the checks of
+ * backward potentials, and its objective value is a lower bound on the
+ * h-value of the goal state reached by the reference plan.
+ */
+TEST(hpot_bw_goal_states, hpot)
+{
+    hopt.type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
+    hpotBwRun(&hcfg, checkBwGoalStatesPlan);
+}
+
+/** Checks of a goal-states solution without disambiguation */
+static void checkBwGoalStatesNoDisamb(const pddl_pot_solution_t *sol)
+{
+    checkBwGoalStatesObjval(sol);
+    checkBwGoalStatesPlan(sol);
+}
+
+/*
+ * Same as hpot_bw_goal_states without disambiguation, where the objective
+ * value is also checked against sum_V min_{f in D_G(V)} P(f) computed from
+ * the returned potentials.
+ */
+TEST(hpot_bw_goal_states_no_disamb, hpot)
+{
+    hcfg.disambiguation = pddl_false;
+    hopt.type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
+    hpotBwRun(&hcfg, checkBwGoalStatesNoDisamb);
+}
+
+/*
+ * A configuration mixing a forward and two backward criteria returns the
+ * solutions in the order of the criteria, with their directions and the
+ * direction counters set accordingly.
+ */
+TEST(hpot_mixed_directions, hpot)
+{
+    pddl_hpot_config_opt_t opts[3] = {
+        PDDL_HPOT_CONFIG_OPT_INIT,
+        PDDL_HPOT_CONFIG_OPT_INIT,
+        PDDL_HPOT_CONFIG_OPT_INIT,
+    };
+    opts[0].type = PDDL_HPOT_OPT_ALL_SYNTACTIC_STATES_TYPE;
+    opts[1].type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    opts[2].type = PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE;
+    pddl_hpot_config_t cfg = hcfg;
+    cfg.opt = opts;
+    cfg.opt_size = 3;
+
+    pddl_pot_solutions_t sols;
+    pddlPotSolutionsInit(&sols);
+    pddl_hpot_status_t st = pddlHPot(&sols, &cfg, &C.err);
+    switch (st){
+    case PDDL_HPOT_ERR:
+    case PDDL_HPOT_NOT_FOUND:
+        pddlErrPrint(&C.err, 1, stderr);
+        assert(0);
+        break;
+    case PDDL_HPOT_UNSOLVABLE:
+        assert(sols.unsolvable);
+        pddlPotSolutionsFree(&sols);
+        return;
+    case PDDL_HPOT_FOUND:
+        break;
+    }
+
+    // The forward LP can be infeasible, the backward LPs cannot
+    assert(sols.sol_size == 2 || sols.sol_size == 3);
+    int fw = sols.sol_size - 2;
+    assert(sols.forward_size == fw);
+    assert(sols.backward_size == 2);
+    for (int i = 0; i < sols.sol_size; ++i)
+        assert(sols.sol[i].is_backward == (i >= fw));
+    pddlPotSolutionsFree(&sols);
+}
+
+/*
+ * pddlHeurPot() rejects backward potentials (unless the task is proved
+ * unsolvable, in which case it returns the dead-end heuristic).
+ */
+TEST(hpot_bw_heur_pot_err, hpot)
+{
+    hopt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    pddl_pot_solutions_t sols;
+    pddlPotSolutionsInit(&sols);
+    pddl_hpot_status_t st = pddlHPot(&sols, &hcfg, &C.err);
+    pddlPotSolutionsFree(&sols);
+    assert(st == PDDL_HPOT_FOUND || st == PDDL_HPOT_UNSOLVABLE);
+    if (st == PDDL_HPOT_UNSOLVABLE)
+        return;
+
+    assert(!pddlErrIsSet(&C.err));
+    pddl_heur_t *h = pddlHeurPot(&hcfg, &C.err);
+    assert(h == NULL);
+    assert(pddlErrIsSet(&C.err));
+    pddlErrClear(&C.err);
+}
+
+/*
+ * .hmax0 is rejected for all backward criteria (including init-count).
+ */
+TEST(hpot_config_check_bw_hmax0, hpot)
+{
+    static const pddl_hpot_opt_type_t types[] = {
+        PDDL_HPOT_OPT_BW_STATE_TYPE,
+        PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE,
+        PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE,
+        PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE,
+    };
+    for (int i = 0; i < (int)(sizeof(types) / sizeof(types[0])); ++i){
+        pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+        opt.type = types[i];
+        opt.state.type = PDDL_HPOT_STATE_CUSTOM;
+        opt.state.fdr_state = C.fdr.init;
+        pddl_hpot_config_t cfg = hcfg;
+        cfg.opt = &opt;
+        configCheckOk(&cfg);
+
+        opt.hmax0 = pddl_true;
+        configCheckFails(&cfg);
+    }
+}
+
+/*
+ * The backward state criterion accepts only a custom state: the initial
+ * state and no state are rejected.
+ */
+TEST(hpot_config_check_bw_state, hpot)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_STATE_TYPE;
+    pddl_hpot_config_t cfg = hcfg;
+    cfg.opt = &opt;
+
+    opt.state.type = PDDL_HPOT_STATE_INIT;
+    configCheckFails(&cfg);
+
+    opt.state.type = PDDL_HPOT_STATE_NONE;
+    configCheckFails(&cfg);
+
+    opt.state.type = PDDL_HPOT_STATE_CUSTOM;
+    opt.state.fdr_state = C.fdr.init;
+    configCheckOk(&cfg);
+}
+
+/*
+ * .add_state_constr of the backward criteria: the all-syntactic-states
+ * criterion accepts no state or a custom state but not the initial
+ * state; the state, goal-states and init-count criteria accept no state
+ * only.
+ */
+TEST(hpot_config_check_bw_add_state_constr, hpot)
+{
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_ALL_SYNTACTIC_STATES_TYPE;
+    pddl_hpot_config_t cfg = hcfg;
+    cfg.opt = &opt;
+    configCheckOk(&cfg);
+
+    opt.add_state_constr.state.type = PDDL_HPOT_STATE_CUSTOM;
+    opt.add_state_constr.state.fdr_state = C.fdr.init;
+    configCheckOk(&cfg);
+
+    opt.add_state_constr.state.type = PDDL_HPOT_STATE_INIT;
+    opt.add_state_constr.state.fdr_state = NULL;
+    configCheckFails(&cfg);
+
+    static const pddl_hpot_opt_type_t types[] = {
+        PDDL_HPOT_OPT_BW_STATE_TYPE,
+        PDDL_HPOT_OPT_BW_GOAL_STATES_TYPE,
+        PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE,
+    };
+    for (int i = 0; i < (int)(sizeof(types) / sizeof(types[0])); ++i){
+        pddl_hpot_config_opt_t opt2 = PDDL_HPOT_CONFIG_OPT_INIT;
+        opt2.type = types[i];
+        opt2.state.type = PDDL_HPOT_STATE_CUSTOM;
+        opt2.state.fdr_state = C.fdr.init;
+        pddl_hpot_config_t cfg2 = hcfg;
+        cfg2.opt = &opt2;
+        configCheckOk(&cfg2);
+
+        opt2.add_state_constr.state.type = PDDL_HPOT_STATE_CUSTOM;
+        opt2.add_state_constr.state.fdr_state = C.fdr.init;
+        configCheckFails(&cfg2);
+    }
+}
+
+/** Runs pddlHPot() with CFG consisting of a single init-count criterion
+ *  and stores the solution in SOLS; checks the parts of the solution that
+ *  do not depend on disambiguation: the direction, the potentials (0
+ *  exactly on the facts of the initial state of FDR), and h(I) = 0. */
+static void initCountRun(const pddl_hpot_config_t *cfg,
+                         const pddl_fdr_t *fdr,
+                         pddl_pot_solutions_t *sols)
+{
+    pddlPotSolutionsInit(sols);
+    pddl_hpot_status_t st = pddlHPot(sols, cfg, &C.err);
+    if (st != PDDL_HPOT_FOUND)
+        pddlErrPrint(&C.err, 1, stderr);
+    assert(st == PDDL_HPOT_FOUND);
+    assert(sols->sol_size == 1);
+    assert(sols->backward_size == 1);
+    assert(sols->forward_size == 0);
+
+    const pddl_pot_solution_t *sol = sols->sol;
+    assert(sol->is_backward);
+    assert(sol->inadmissible);
+    assert(sol->pot_size == fdr->var.global_id_size);
+    assert(sol->op_pot_size == fdr->op.op_size);
+    for (int var = 0; var < fdr->var.var_size; ++var){
+        for (int val = 0; val < fdr->var.var[var].val_size; ++val){
+            int id = fdr->var.var[var].val[val].global_id;
+            assert(sol->pot[id] == (val == fdr->init[var] ? 0. : 1.));
+        }
+    }
+    assert(pddlPotSolutionEvalFDRState(sol, &fdr->var, fdr->init) == 0);
+}
+
+/** Returns the init-count operator potential of OP without
+ *  disambiguation: for every effect variable V with the initial value i,
+ *  [pre(V) is set and differs from i] - [eff(V) differs from i] */
+static int initCountOpPotNoDisamb(const pddl_fdr_t *fdr,
+                                  const pddl_fdr_op_t *op)
+{
+    int q = 0;
+    for (int i = 0; i < op->eff.fact_size; ++i){
+        int var = op->eff.fact[i].var;
+        int init_val = fdr->init[var];
+        int pre_val = pddlFDRPartStateGet(&op->pre, var);
+        if (pre_val >= 0 && pre_val != init_val)
+            q += 1;
+        if (op->eff.fact[i].val != init_val)
+            q -= 1;
+    }
+    return q;
+}
+
+/*
+ * Init-count on the tiny task (initial state (0, 0)) extended with
+ * operators covering all cases of the operator potential of an effect
+ * variable: the precondition is the initial value (x01, y01: -1), a
+ * different value while the effect is not the initial value (x12: 0) or
+ * is (x10: +1), or it is not set while the effect is the initial value
+ * (xany0: 0) or is not (yany1: -1); x01y01 sums two variables (-2). It
+ * needs no LP solver.
+ */
+TEST_ONCE(hpot_bw_init_count_tiny)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr);
+    addOp(&fdr, "x10", 1, (int[]){ 0, 1, END }, (int[]){ 0, 0, END });
+    addOp(&fdr, "xany0", 1, (int[]){ END }, (int[]){ 0, 0, END });
+    addOp(&fdr, "yany1", 1, (int[]){ END }, (int[]){ 1, 1, END });
+    addOp(&fdr, "x01y01", 1, (int[]){ 0, 0, 1, 0, END },
+          (int[]){ 0, 1, 1, 1, END });
+    static const int exp_q[] = { -1, 0, -1, 1, 0, -1, -2 };
+    assert(fdr.op.op_size == 7);
+
+    pddl_hpot_config_opt_t opt = PDDL_HPOT_CONFIG_OPT_INIT;
+    opt.type = PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE;
+    pddl_hpot_config_t cfg = PDDL_HPOT_CONFIG_INIT;
+    cfg.fdr = &fdr;
+    cfg.disambiguation = pddl_false;
+    cfg.opt = &opt;
+    cfg.opt_size = 1;
+
+    pddl_pot_solutions_t sols;
+    initCountRun(&cfg, &fdr, &sols);
+    for (int oi = 0; oi < fdr.op.op_size; ++oi){
+        assert(sols.sol->op_pot[oi] == exp_q[oi]);
+        assert(initCountOpPotNoDisamb(&fdr, fdr.op.op[oi]) == exp_q[oi]);
+    }
+    pddlPotSolutionsFree(&sols);
+    pddlFDRFree(&fdr);
+}
+
+/** Checks that the init-count op-potentials of SOL are a lower bound on
+ *  the change of the h-value in the backward direction, Q(o) <= h(s) -
+ *  h(o[s]), on all transitions reachable from STATE within DEPTH + 1
+ *  steps, and that they are exact if NORMALIZED is true */
+static void checkInitCountTrans(const pddl_fdr_t *fdr,
+                                const int *state,
+                                const pddl_pot_solution_t *sol,
+                                pddl_bool_t normalized,
+                                int depth)
+{
+    size_t state_size = sizeof(int) * fdr->var.var_size;
+    double hs = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, state);
+    for (int opi = 0; opi < fdr->op.op_size; ++opi){
+        const pddl_fdr_op_t *op = fdr->op.op[opi];
+        if (!pddlFDROpIsApplicable(op, state))
+            continue;
+
+        int *state2 = alloca(state_size);
+        pddlFDROpApplyOnState(op, fdr->var.var_size, state, state2);
+        double ht = pddlPotSolutionEvalFDRStateFlt(sol, &fdr->var, state2);
+        double q = sol->op_pot[opi];
+        assert(q <= hs - ht);
+        if (normalized)
+            assert(q == hs - ht);
+
+        if (depth > 0)
+            checkInitCountTrans(fdr, state2, sol, normalized, depth - 1);
+    }
+}
+
+/*
+ * Init-count with and without disambiguation: the potentials are 0
+ * exactly on the facts of the initial state, the op-potentials are a
+ * lower bound on the change of the h-value in the backward direction on
+ * the transitions reachable from the initial state (exact in normalized
+ * tasks), they equal the formula without disambiguation, and
+ * disambiguation can only increase them (except for unreachable
+ * operators, whose op-potential is 0).
+ */
+TEST(hpot_bw_init_count, hpot)
+{
+    hopt.type = PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE;
+    pddl_bool_t normalized = fdrIsNormalized(&C.fdr);
+    size_t state_size = sizeof(int) * C.fdr.var.var_size;
+    int *state = alloca(state_size);
+
+    for (int disamb = 0; disamb < 2; ++disamb){
+        pddl_hpot_config_t cfg = hcfg;
+        cfg.disambiguation = disamb;
+        pddl_pot_solutions_t sols;
+        initCountRun(&cfg, &C.fdr, &sols);
+        const pddl_pot_solution_t *sol = sols.sol;
+
+        for (int oi = 0; oi < C.fdr.op.op_size; ++oi){
+            int exp_q = initCountOpPotNoDisamb(&C.fdr, C.fdr.op.op[oi]);
+            if (disamb){
+                assert(sol->op_pot[oi] >= exp_q || sol->op_pot[oi] == 0);
+            }else{
+                assert(sol->op_pot[oi] == exp_q);
+            }
+        }
+
+        memcpy(state, C.fdr.init, state_size);
+        checkInitCountTrans(&C.fdr, state, sol, normalized, 2);
+        checkBwOpPotPlan(&C.fdr, sol, pddl_false, BW_EPS);
+        pddlPotSolutionsFree(&sols);
+    }
+}
+
+/*
+ * A configuration with goal-count and init-count returns one forward and
+ * one backward solution, in this order.
+ */
+TEST(hpot_mixed_counting, hpot)
+{
+    pddl_hpot_config_opt_t opts[2] = {
+        PDDL_HPOT_CONFIG_OPT_INIT,
+        PDDL_HPOT_CONFIG_OPT_INIT,
+    };
+    opts[0].type = PDDL_HPOT_OPT_GOAL_COUNT_TYPE;
+    opts[1].type = PDDL_HPOT_OPT_BW_INIT_COUNT_TYPE;
+    pddl_hpot_config_t cfg = hcfg;
+    cfg.opt = opts;
+    cfg.opt_size = 2;
+
+    pddl_pot_solutions_t sols;
+    pddlPotSolutionsInit(&sols);
+    pddl_hpot_status_t st = pddlHPot(&sols, &cfg, &C.err);
+    switch (st){
+    case PDDL_HPOT_ERR:
+    case PDDL_HPOT_NOT_FOUND:
+        pddlErrPrint(&C.err, 1, stderr);
+        assert(0);
+        break;
+    case PDDL_HPOT_UNSOLVABLE:
+        // Detected by the forward pot built for goal-count
+        assert(sols.unsolvable);
+        assert(sols.sol_size == 0);
+        pddlPotSolutionsFree(&sols);
+        return;
+    case PDDL_HPOT_FOUND:
+        break;
+    }
+
+    assert(sols.sol_size == 2);
+    assert(sols.forward_size == 1);
+    assert(sols.backward_size == 1);
+    assert(!sols.sol[0].is_backward);
+    assert(sols.sol[1].is_backward);
+    pddlPotSolutionsFree(&sols);
 }
