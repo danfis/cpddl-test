@@ -2053,10 +2053,14 @@ TEST_ONCE(pot_bw_goal_states_lb_tiny)
 /*
  * The goal-states lower bound constraint works also in a forward pot
  * (without disambiguation): with the all-syntactic-states objective and
- * the constraint with RHS 0, which the zero potentials satisfy, the LP is
- * solved, the goal-states sum is at least 0, and the objective value is
- * not higher than without the constraint. After the reset, the objective
+ * the constraint with RHS -0.125, which the zero potentials satisfy, the LP
+ * is solved, the goal-states sum is at least -0.125, and the objective value
+ * is not higher than without the constraint. After the reset, the objective
  * value is the unconstrained one again.
+ *
+ * RHS is not 0, because the LP solver can then wrongly report the LP as
+ * infeasible due to rounding errors. The value is the same as the step used
+ * for relaxing the constraint in pddlHPot().
  */
 TEST(pot_goal_states_lb, pot)
 {
@@ -2074,10 +2078,11 @@ TEST(pot_goal_states_lb, pot)
     potSolveSol(&pot, &sol0);
     assert(!sol0.is_backward);
 
-    pddlPotSetGoalStatesLowerBoundConstr(&pot, 0.);
+    const double rhs = -0.125;
+    pddlPotSetGoalStatesLowerBoundConstr(&pot, rhs);
     pddl_pot_solution_t sol;
     potSolveSol(&pot, &sol);
-    assert(goalStatesSum(&C.fdr, &sol) >= -bwTol(&C.fdr, &sol));
+    assert(goalStatesSum(&C.fdr, &sol) >= rhs - bwTol(&C.fdr, &sol));
     assert(sol.objval <= sol0.objval + bwTol(&C.fdr, &sol0));
     pddlPotSolutionFree(&sol);
 
