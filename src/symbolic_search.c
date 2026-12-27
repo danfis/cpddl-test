@@ -4,7 +4,8 @@
 
 static void checkPlan(const pddl_fdr_t *fdr,
                       const pddl_plan_op_ids_t *plan,
-                      pddl_bool_t check_optimality)
+                      pddl_bool_t check_optimality,
+                      pddl_bool_t print)
 {
     int val = validatePlanOpIDs(fdr, plan);
     assert(val == 0);
@@ -19,33 +20,36 @@ static void checkPlan(const pddl_fdr_t *fdr,
     assert(pddlNumExactEq(&plan->cost, &num_cost));
 
     if (check_optimality){
-        printf("Plan cost: %d\n", plan_cost);
+        if (print)
+            printf("Plan cost: %d\n", plan_cost);
         if (C.optimal_cost >= 0)
             assert(C.optimal_cost == plan_cost);
     }
 }
 
-static void run(pddl_symbolic_search_config_t *symb_cfg,
-                pddl_bool_t check_optimality)
+static void setTaskAndLimits(pddl_symbolic_search_config_t *symb_cfg)
 {
     symb_cfg->fdr = &C.fdr;
     symb_cfg->constr_max_time = 30.;
     symb_cfg->goal_constr_max_time = 30.;
     symb_cfg->bw.bw.step_time_limit = 30.;
+}
 
-    pddlErrLogEnable(&C.err, stderr);
-    pddl_symbolic_search_t *s = pddlSymbolicSearchNew(symb_cfg, &C.err);
-    if (s == NULL){
-        pddlErrPrint(&C.err, 0, stdout);
-        return;
-    }
-
+/**
+ * Runs the search S until the first plan is found, checks the plan, and
+ * deletes S. The result is written to stdout only if PRINT is true.
+ */
+static void runSearch(pddl_symbolic_search_t *s,
+                      pddl_bool_t check_optimality,
+                      pddl_bool_t print)
+{
     int ret = 0;
     pddl_symbolic_search_status_t st;
     st = pddlSymbolicSearchInitStep(s, &C.err);
     if (st == PDDL_SYMBOLIC_SEARCH_STATUS_UNSOLVABLE){
         PDDL_LOG(&C.err, "Task unsolvable.");
-        printf("Unsolvable.\n");
+        if (print)
+            printf("Unsolvable.\n");
         assert(C.optimal_cost < 0);
     }
     while (st == PDDL_SYMBOLIC_SEARCH_STATUS_CONT){
@@ -64,14 +68,15 @@ static void run(pddl_symbolic_search_config_t *symb_cfg,
             pddlPlanOpIDsInit(&plan);
             ret = pddlSymbolicSearchExtractPlan(s, &plan, &C.err);
             assert(ret == 0);
-            checkPlan(&C.fdr, &plan, check_optimality);
+            checkPlan(&C.fdr, &plan, check_optimality, print);
             pddlPlanOpIDsFree(&plan);
             break;
 
         case PDDL_SYMBOLIC_SEARCH_STATUS_UNSOLVABLE:
             pddlSymbolicSearchProgressLog(s, &C.err);
             PDDL_LOG(&C.err, "Task unsolvable.");
-            printf("Unsolvable.\n");
+            if (print)
+                printf("Unsolvable.\n");
             assert(C.optimal_cost < 0);
             break;
 
@@ -84,12 +89,26 @@ static void run(pddl_symbolic_search_config_t *symb_cfg,
             break;
 
         case PDDL_SYMBOLIC_SEARCH_STATUS_ERR:
+            // The unexpected output makes the test fail
             pddlErrPrint(&C.err, 0, stdout);
             break;
         }
     }
     pddlSymbolicSearchStatsLog(s, &C.err);
     pddlSymbolicSearchDel(s);
+}
+
+static void run(pddl_symbolic_search_config_t *symb_cfg,
+                pddl_bool_t check_optimality)
+{
+    setTaskAndLimits(symb_cfg);
+    pddlErrLogEnable(&C.err, stderr);
+    pddl_symbolic_search_t *s = pddlSymbolicSearchNew(symb_cfg, &C.err);
+    if (s == NULL){
+        pddlErrPrint(&C.err, 0, stdout);
+        return;
+    }
+    runSearch(s, check_optimality, pddl_true);
 }
 
 TEST_COND(symbolic_search, fdr_essential, CUDD)
@@ -605,6 +624,28 @@ TEST_COND(symbolic_search_bw_gbfs_bwG_bwic, symbolic_search, LP)
 }
 
 /**
+ * Asserts that C.err is set with a message containing MSG, and clears it.
+ */
+static void assertErr(const char *msg)
+{
+    assert(pddlErrIsSet(&C.err));
+    FILE *fout = tmpfile();
+    assert(fout != NULL);
+    pddlErrPrint(&C.err, 0, fout);
+    long size = ftell(fout);
+    assert(size > 0);
+    char *buf = calloc(size + 1, 1);
+    assert(buf != NULL);
+    rewind(fout);
+    size_t nread = fread(buf, 1, size, fout);
+    assert(nread == (size_t)size);
+    fclose(fout);
+    assert(strstr(buf, msg) != NULL);
+    free(buf);
+    pddlErrClear(&C.err);
+}
+
+/**
  * Asserts that pddlSymbolicSearchNew() fails on SYMB_CFG with an error
  * message containing MSG. The only exception are tasks where potentials
  * prove the task unsolvable before the configuration is checked: then the
@@ -625,21 +666,7 @@ static void assertSearchNewFails(pddl_symbolic_search_config_t *symb_cfg,
         return;
     }
 
-    assert(pddlErrIsSet(&C.err));
-    FILE *fout = tmpfile();
-    assert(fout != NULL);
-    pddlErrPrint(&C.err, 0, fout);
-    long size = ftell(fout);
-    assert(size > 0);
-    char *buf = calloc(size + 1, 1);
-    assert(buf != NULL);
-    rewind(fout);
-    size_t nread = fread(buf, 1, size, fout);
-    assert(nread == (size_t)size);
-    fclose(fout);
-    assert(strstr(buf, msg) != NULL);
-    free(buf);
-    pddlErrClear(&C.err);
+    assertErr(msg);
 }
 
 /*
@@ -676,4 +703,143 @@ TEST_COND(symbolic_search_bw_mixed_err, symbolic_search, LP)
     symb_cfg.bw.pot_heur_config.opt = bw_opt;
     symb_cfg.bw.pot_heur_config.opt_size = 2;
     assertSearchNewFails(&symb_cfg, "Mixing forward and backward");
+}
+
+/** Time limit that is always reached */
+#define SPLIT_LIMIT_TINY 1E-6f
+/** Time limit that is never reached */
+#define SPLIT_LIMIT_HUGE 1E6f
+
+/**
+ * Runs A* search with the bw-G heuristic in the backward direction, and
+ * with TIME_LIMIT and FALLBACK set for goal splitting. If FWBW is true, the
+ * forward direction uses the A+I heuristic.
+ *
+ * It is asserted that the initialization logs LOG_MSG if goal splitting was
+ * run at all (it is skipped if the heuristic is zero). If LOG_MSG is NULL,
+ * then it is asserted that no fallback was used.
+ *
+ * If ERR_MSG is not NULL and goal splitting was run, it is asserted that the
+ * initialization fails with an error containing ERR_MSG. Otherwise, the
+ * optimal cost is asserted.
+ */
+static void runSplitLimit(
+        float time_limit,
+        pddl_symbolic_search_goal_splitting_fallback_t fallback,
+        pddl_bool_t fwbw,
+        const char *log_msg,
+        const char *err_msg)
+{
+    if (C.fdr.goal_is_unreachable)
+        return;
+
+    pddl_symbolic_search_config_t symb_cfg
+            = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_ASTAR;
+    symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    pddl_hpot_config_opt_t fw_opt[] = { potOptAI() };
+    if (fwbw){
+        symb_cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+        symb_cfg.fw.pot_heur = pddl_true;
+        symb_cfg.fw.pot_heur_config.opt = fw_opt;
+        symb_cfg.fw.pot_heur_config.opt_size = 1;
+    }
+    symb_cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    symb_cfg.bw.pot_heur = pddl_true;
+    pddl_hpot_config_opt_t bw_opt[] = { potOptBwG() };
+    symb_cfg.bw.pot_heur_config.opt = bw_opt;
+    symb_cfg.bw.pot_heur_config.opt_size = 1;
+    symb_cfg.bw.bw.goal_splitting_time_limit = time_limit;
+    symb_cfg.bw.bw.goal_splitting_fallback = fallback;
+    setTaskAndLimits(&symb_cfg);
+    // The backward search must not be disabled for any other reason
+    symb_cfg.bw.bw.disable_if_constr_failed = pddl_false;
+
+    FILE *flog = tmpfile();
+    assert(flog != NULL);
+    pddlErrLogEnable(&C.err, flog);
+    pddl_symbolic_search_t *s = pddlSymbolicSearchNew(&symb_cfg, &C.err);
+    pddlErrLogEnable(&C.err, stderr);
+
+    long size = ftell(flog);
+    assert(size > 0);
+    char *buf = calloc(size + 1, 1);
+    assert(buf != NULL);
+    rewind(flog);
+    size_t nread = fread(buf, 1, size, flog);
+    assert(nread == (size_t)size);
+    fclose(flog);
+    fprintf(stderr, "%s", buf);
+    pddl_bool_t split = (strstr(buf, "Split-goals-by-pot") != NULL);
+    if (log_msg == NULL){
+        assert(strstr(buf, "Goal splitting failed") == NULL);
+    }else if (split){
+        assert(strstr(buf, log_msg) != NULL);
+    }
+    free(buf);
+
+    if (err_msg != NULL && split){
+        assert(s == NULL);
+        assertErr(err_msg);
+        return;
+    }
+    assert(s != NULL);
+    assert(!pddlErrIsSet(&C.err));
+    runSearch(s, pddl_true, pddl_false);
+}
+
+/*
+ * Goal splitting that does not reach its time limit does not use the
+ * fallback, and an optimal plan is found.
+ */
+TEST_COND(symbolic_search_bw_split_limit_not_reached, symbolic_search, LP)
+{
+    runSplitLimit(SPLIT_LIMIT_HUGE,
+                  PDDL_SYMBOLIC_SEARCH_GOAL_SPLITTING_FALLBACK_BLIND,
+                  pddl_false, NULL, NULL);
+}
+
+/*
+ * After goal splitting reaches its time limit, the backward search without
+ * goal splitting finds an optimal plan.
+ */
+TEST_COND(symbolic_search_bw_split_limit_no_split, symbolic_search, LP)
+{
+    runSplitLimit(SPLIT_LIMIT_TINY,
+                  PDDL_SYMBOLIC_SEARCH_GOAL_SPLITTING_FALLBACK_NO_SPLIT,
+                  pddl_false, "Continuing without goal splitting", NULL);
+}
+
+/*
+ * After goal splitting reaches its time limit, the blind backward search
+ * finds an optimal plan.
+ */
+TEST_COND(symbolic_search_bw_split_limit_blind, symbolic_search, LP)
+{
+    runSplitLimit(SPLIT_LIMIT_TINY,
+                  PDDL_SYMBOLIC_SEARCH_GOAL_SPLITTING_FALLBACK_BLIND,
+                  pddl_false, "Switching to blind backward search", NULL);
+}
+
+/*
+ * After goal splitting reaches its time limit in the bidirectional search,
+ * the backward search is disabled, and the forward search finds an optimal
+ * plan.
+ */
+TEST_COND(symbolic_search_fwbw_split_limit_none, symbolic_search, LP)
+{
+    runSplitLimit(SPLIT_LIMIT_TINY,
+                  PDDL_SYMBOLIC_SEARCH_GOAL_SPLITTING_FALLBACK_NONE,
+                  pddl_true, "Disabling backward search", NULL);
+}
+
+/*
+ * The only enabled direction cannot be disabled: with the fallback none,
+ * the backward-only search fails after goal splitting reaches its time limit.
+ */
+TEST_COND(symbolic_search_bw_split_limit_none, symbolic_search, LP)
+{
+    runSplitLimit(SPLIT_LIMIT_TINY,
+                  PDDL_SYMBOLIC_SEARCH_GOAL_SPLITTING_FALLBACK_NONE,
+                  pddl_false, NULL,
+                  "Goal splitting reached its time limit");
 }

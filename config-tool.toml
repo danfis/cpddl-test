@@ -2839,6 +2839,9 @@ symb-astar-bw-bwA = ["symb-astar", "none", "bw-A", "stdout"]
 symb-astar-bw-bwAG = ["symb-astar", "none", "bw-A+G", "stdout"]
 symb-astar-fwbw-bwG = ["symb-astar", "blind", "bw-G", "stdout"]
 symb-astar-fwbw-bwG-nogs = ["symb-astar", "blind", "bw-G", "stdout", "--no-bw-goal-splitting"]
+symb-astar-bw-bwG-gsl-no-split = ["symb-astar", "none", "bw-G", "stdout", "--bw-goal-splitting-time-limit", "0.000001", "--bw-goal-splitting-fallback", "no-split"]
+symb-astar-bw-bwG-gsl-blind = ["symb-astar", "none", "bw-G", "stdout", "--bw-goal-splitting-time-limit", "0.000001", "--bw-goal-splitting-fallback", "blind"]
+symb-astar-fwbw-bwG-gsl-none = ["symb-astar", "blind", "bw-G", "stdout", "--bw-goal-splitting-time-limit", "0.000001", "--bw-goal-splitting-fallback", "none"]
 symb-gbfs-bw-bwG-bwic = ["symb-gbfs", "none", "bw-G,bw-ic", "stdout"]
 
 
@@ -2874,6 +2877,9 @@ symb-astar-bw-bwA         = ["CUDD", "CPLEX"]
 symb-astar-bw-bwAG        = ["CUDD", "CPLEX"]
 symb-astar-fwbw-bwG       = ["CUDD", "CPLEX"]
 symb-astar-fwbw-bwG-nogs  = ["CUDD", "CPLEX"]
+symb-astar-bw-bwG-gsl-no-split = ["CUDD", "CPLEX"]
+symb-astar-bw-bwG-gsl-blind    = ["CUDD", "CPLEX"]
+symb-astar-fwbw-bwG-gsl-none   = ["CUDD", "CPLEX"]
 symb-gbfs-bw-bwG-bwic     = ["CUDD", "CPLEX"]
 
 
@@ -3137,6 +3143,9 @@ symb-astar-bw-bwA = "script:symb-optimal"
 symb-astar-bw-bwAG = "script:symb-optimal"
 symb-astar-fwbw-bwG = "script:symb-optimal"
 symb-astar-fwbw-bwG-nogs = "script:symb-optimal"
+symb-astar-bw-bwG-gsl-no-split = "script:symb-optimal"
+symb-astar-bw-bwG-gsl-blind = "script:symb-optimal"
+symb-astar-fwbw-bwG-gsl-none = "script:symb-optimal"
 symb-gbfs-bw-bwG-bwic = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-ff-anytime = "script:plan-anytime-check"
 gplan-lazy-ff-anytime = "script:plan-anytime-check"
