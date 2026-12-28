@@ -105,6 +105,16 @@ static void assertStateWrite(pddl_search_backend_t *be,
     assert(strcmp(buf, expected) == 0);
 }
 
+/** Asserts that fdr_state gives the state (X, Y) for the stored state ID */
+static void assertFDRState(pddl_search_backend_t *be, pddl_state_id_t id,
+                           int x, int y, pddl_err_t *err)
+{
+    int state[2] = { -1, -1 };
+    int ret = BE_FDR_STATE(be, id, state, err);
+    assert(ret == 0);
+    assert(state[0] == x && state[1] == y);
+}
+
 /** Loads the state ID with the g-value G as CUR */
 static void load(pddl_search_backend_t *be, pddl_state_id_t id, int g,
                  pddl_err_t *err)
@@ -252,6 +262,15 @@ TEST_ONCE(search_backend_fdr_contract)
     ret = BE_SUCC_IS_GOAL(be, &is_goal, &err);
     assert(ret == 0 && !is_goal);
 
+    // fdr_state in the middle of the iteration changes neither CUR nor
+    // SUCC
+    assertFDRState(be, 1, 1, 0, &err);
+    assertFDRState(be, 0, 0, 0, &err);
+    assertStateWrite(be, "0 0", &err);
+    ret = BE_SUCC_IS_GOAL(be, &is_goal, &err);
+    assert(ret == 0 && !is_goal);
+    insert(be, 1, pddl_false, &err);
+
     // Another state as CUR in the middle of the iteration
     load(be, 1, 1, &err);
     assertStateWrite(be, "1 0", &err);
@@ -312,6 +331,15 @@ TEST_ONCE(search_backend_fdr_contract)
     ret = BE_EXPAND(be, &err);
     assert(ret == 0);
     noNext(be, &err);
+
+    // fdr_state of all stored states
+    assertFDRState(be, 0, 0, 0, &err);
+    assertFDRState(be, 1, 1, 0, &err);
+    assertFDRState(be, 2, 0, 1, &err);
+    assertFDRState(be, 3, 2, 0, &err);
+    assertFDRState(be, 4, 1, 1, &err);
+    assertFDRState(be, 5, 2, 1, &err);
+    assertStateWrite(be, "2 1", &err);
 
     // A path that does not start in the initial state
     pddl_plan_op_ids_t plan;
@@ -768,8 +796,8 @@ static pddl_search_space_node_t nodeNum(pddl_state_id_t id,
  * not affect the next iteration; plan extraction right after succ_next,
  * before SUCC and its ground action are needed (the backend creates them
  * only on demand), changes neither of them; and plans with operator IDs
- * are not supported. A task whose goal is not supported fails in the
- * constructor.
+ * and FDR states are not supported. A task whose goal is not supported
+ * fails in the constructor.
  */
 TEST(search_backend_pddl_contract, lifted_search)
 {
@@ -802,6 +830,14 @@ TEST(search_backend_pddl_contract, lifted_search)
         return;
     }
     pddl_search_space_node_t init = nodeNum(0, &g_init);
+
+    // The PDDL backend has no FDR states
+    int fdr_state[1];
+    assert(!pddlErrIsSet(&C.err));
+    ret = BE_FDR_STATE(be, 0, fdr_state, &C.err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&C.err));
+    pddlErrClear(&C.err);
 
     // The full iteration over the successors of the initial state
     ret = BE_LOAD_STATE(be, &init, &C.err);

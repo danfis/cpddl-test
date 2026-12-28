@@ -224,10 +224,22 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_fw_blind",
     "symbolic_search_fwbw_astar_blind_I",
     "search_astar_upper_bound",
     "search_trans_astar_upper_bound",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -353,6 +365,10 @@ disable = [
 
 [[tasks]]
 name = "ipc-2008/seq-opt/sokoban/p01"
+disable = [
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
+]
 
 [[tasks]]
 name = "ipc-2008/seq-opt/transport/p01"
@@ -477,6 +493,14 @@ name = "ipc-2011/seq-opt/scanalyzer/p01"
 
 [[tasks]]
 name = "ipc-2011/seq-opt/sokoban/p01"
+disable = [
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_I",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
+]
 
 [[tasks]]
 name = "ipc-2011/seq-opt/tidybot/p01"
@@ -487,6 +511,17 @@ disable = [
     "symbolic_search_bw_astar_I",
     "lifted_search_anytime_trans_gbfs_hff_add_dl",
     "search_trans_astar_upper_bound",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -773,10 +808,17 @@ disable = [
     "search_blind_pool_tree_incremental",
     "search_blind_pool_tree_or_ffd_array_incremental",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_fw_blind",
     "search_astar_upper_bound",
     "search_trans_astar_upper_bound",
     "search_gbfs_upper_bound",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
 ]
 
 [[tasks]]
@@ -841,6 +883,10 @@ name = "ipc-2006/storage/p10"
 disable = [
     "symbolic_search_bw_gbfs_I_gc",
     "symbolic_search_bw_gbfs_I_gc_anyplan",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_I",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
 ]
 
 [[tasks]]
@@ -1053,6 +1099,23 @@ disable = [
     "search_wastar_saturated_weight",
     "search_trans_wastar_saturated_weight",
     "search_trans_gbfs_op_pot_init",
+    "search_anytime_gbfs_ff",
+    "search_anytime_gbfs_ff_reopen",
+    "search_anytime_lazy_ff",
+    "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_astar_lmc",
+    "search_anytime_trans_gbfs_ff",
+    "search_anytime_trans_gbfs_ff_reopen",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
+    "search_anytime_astar_lmc",
+    "search_astar_upper_bound",
+    "search_astar_upper_bound_f_stop",
+    "search_gbfs_upper_bound",
+    "search_trans_astar_upper_bound",
+    "search_trans_astar_upper_bound_f_stop",
+    "search_trans_wastar_upper_bound_no_f_stop",
+    "search_wastar_upper_bound_no_f_stop",
 ]
 
 [[tasks]]
@@ -1061,6 +1124,7 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "h2_heur_dyn_prog_plan_states",
 ]
 
 [[tasks]]
@@ -1273,6 +1337,17 @@ disable = [
     "search_astar_upper_bound",
     "search_trans_astar_upper_bound",
     "search_trans_gbfs_op_pot_init",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -1488,6 +1563,20 @@ disable = [
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_ff_tb_gc",
     "search_trans_gbfs_op_pot_gc_tb_ff",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
+    "symbolic_search_fwbw_gbfs_gc_I_gc",
+    "symbolic_search_fwbw_gbfs_gc_I_gc_anyplan",
 ]
 
 [[tasks]]
@@ -1506,6 +1595,10 @@ disable = [
 
 [[tasks]]
 name = "ipc-2014/seq-opt/citycar/p2-2-2-1-2"
+disable = [
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/citycar/p2-3-3-3-1"
@@ -1784,6 +1877,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_fwbw_astar_blind_I",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
@@ -1802,6 +1896,17 @@ disable = [
     "search_trans_wastar_upper_bound_no_f_stop",
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_gc",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -1862,6 +1967,18 @@ disable = [
     "search_trans_gbfs_add",
     "search_trans_gbfs_op_pot_ff_tb_gc",
     "search_trans_gbfs_op_pot_gc_tb_ff",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -2023,6 +2140,20 @@ disable = [
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
     "search_astar_lmc_pool_tree_incremental",
+    "h2_heur_dyn_prog_plan_states",
+    "lifted_search_anytime_gbfs_hff_add_dl",
+    "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_gbfs_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
+    "lifted_search_astar_hmax_bound_dl",
+    "lifted_search_trans_astar_hmax_bound_dl",
+    "lifted_search_anytime_astar_hmax_dl",
+    "lifted_search_anytime_trans_astar_hmax_dl",
+    "search_astar_lmc_packer_eff_affinity",
+    "search_astar_lmc_packer_ilp",
+    "search_astar_lmc_pool_tree",
+    "search_astar_upper_bound_f_stop",
+    "search_trans_astar_upper_bound_f_stop",
 ]
 
 [[tasks]]
@@ -2077,8 +2208,21 @@ disable = [
     "hm_h2_fwbw_task_fdr",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_bw_gbfs_I_gc",
     "symbolic_search_bw_gbfs_I_gc_anyplan",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -2133,6 +2277,23 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "lifted_search_astar_hmax_tb_dl",
     "lifted_search_trans_astar_hmax_tb_dl",
+    "lifted_search_anytime_gbfs_hff_add_dl",
+    "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_gbfs_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
+    "search_astar_upper_bound",
+    "search_trans_astar_upper_bound",
+    "lifted_search_trans_astar_hmax_bound_dl",
+    "search_anytime_gbfs_ff",
+    "search_anytime_gbfs_ff_reopen",
+    "search_anytime_lazy_ff",
+    "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_gbfs_ff",
+    "search_anytime_trans_gbfs_ff_reopen",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwAG",
 ]
 
 [[tasks]]
@@ -2157,9 +2318,37 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_fw_blind",
     "symbolic_search_fwbw_astar_blind_I",
     "symbolic_search_fwbw_blind",
+    "lifted_search_anytime_gbfs_hff_add_dl",
+    "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_gbfs_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
+    "search_anytime_gbfs_ff_reopen",
+    "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_gbfs_ff",
+    "search_anytime_trans_gbfs_ff_reopen",
+    "search_anytime_gbfs_ff",
+    "search_anytime_lazy_ff",
+    "search_anytime_trans_gbfs_op_pot_gc_reopen",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
+    "search_astar_upper_bound",
+    "search_trans_astar_upper_bound",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -2256,6 +2445,33 @@ disable = [
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_gc",
     "search_trans_gbfs_op_pot_init",
+    "h2_heur_dyn_prog_plan_states",
+    "lifted_search_anytime_astar_hmax_dl",
+    "lifted_search_anytime_gbfs_hff_add_dl",
+    "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_astar_hmax_dl",
+    "lifted_search_anytime_trans_gbfs_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
+    "lifted_search_astar_hmax_bound_dl",
+    "lifted_search_trans_astar_hmax_bound_dl",
+    "search_anytime_astar_lmc",
+    "search_anytime_gbfs_ff",
+    "search_anytime_gbfs_ff_reopen",
+    "search_anytime_lazy_ff",
+    "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_astar_lmc",
+    "search_anytime_trans_gbfs_ff",
+    "search_anytime_trans_gbfs_ff_reopen",
+    "search_anytime_trans_gbfs_op_pot_gc_reopen",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
+    "search_astar_upper_bound",
+    "search_astar_upper_bound_f_stop",
+    "search_gbfs_upper_bound",
+    "search_trans_astar_upper_bound",
+    "search_trans_astar_upper_bound_f_stop",
+    "search_trans_wastar_upper_bound_no_f_stop",
+    "search_wastar_upper_bound_no_f_stop",
 ]
 
 [[tasks]]
@@ -2413,8 +2629,21 @@ name = "ipc-2023/opt/slitherlink/p01"
 disable = [
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_bw_gbfs_I_gc",
     "symbolic_search_bw_gbfs_I_gc_anyplan",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -2677,6 +2906,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "symbolic_search_bw_astar_I",
     "symbolic_search_bw_blind",
+    "symbolic_search_bw_split_limit_blind",
     "symbolic_search_fw_blind",
     "symbolic_search_fwbw_astar_AI_I",
     "symbolic_search_fwbw_astar_AI_I_no_goal_split",
@@ -2686,6 +2916,45 @@ disable = [
     "search_astar_lmc_packer_ilp",
     "search_astar_lmc_packer_eff_affinity",
     "search_trans_astar_op_pot_lmc_tb_gc",
+    "lifted_search_anytime_astar_hmax_dl",
+    "lifted_search_anytime_gbfs_hff_add_dl",
+    "lifted_search_anytime_lazy_hff_add_dl",
+    "lifted_search_anytime_trans_astar_hmax_dl",
+    "lifted_search_anytime_trans_gbfs_hff_add_dl",
+    "lifted_search_anytime_trans_lazy_hff_add_dl",
+    "lifted_search_astar_hmax_bound_dl",
+    "lifted_search_trans_astar_hmax_bound_dl",
+    "h2_heur_dyn_prog_mutex",
+    "search_anytime_astar_lmc",
+    "search_anytime_gbfs_ff",
+    "search_anytime_gbfs_ff_reopen",
+    "search_anytime_lazy_ff",
+    "search_anytime_lazy_ff_reopen",
+    "search_anytime_trans_astar_lmc",
+    "search_anytime_trans_gbfs_ff",
+    "search_anytime_trans_gbfs_ff_reopen",
+    "search_anytime_trans_gbfs_op_pot_gc_reopen",
+    "search_anytime_trans_lazy_ff",
+    "search_anytime_trans_lazy_ff_reopen",
+    "search_astar_upper_bound",
+    "search_astar_upper_bound_f_stop",
+    "search_gbfs_upper_bound",
+    "search_trans_astar_upper_bound",
+    "search_trans_astar_upper_bound_f_stop",
+    "search_trans_wastar_upper_bound_no_f_stop",
+    "search_wastar_upper_bound_no_f_stop",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -2953,6 +3222,18 @@ disable = [
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_ff_tb_gc",
     "search_trans_gbfs_op_pot_gc_tb_ff",
+    "symbolic_search_bw_astar_bwG",
+    "symbolic_search_bw_split_limit_not_reached",
+    "symbolic_search_bw_astar_bwA",
+    "symbolic_search_bw_astar_bwG_no_goal_split",
+    "symbolic_search_bw_split_limit_no_split",
+    "symbolic_search_bw_split_limit_none",
+    "symbolic_search_fwbw_astar_AI_bwG",
+    "symbolic_search_fwbw_astar_AI_bwA",
+    "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
+    "symbolic_search_bw_gbfs_bwG_bwic",
+    "symbolic_search_bw_astar_bwAG",
+    "symbolic_search_fwbw_astar_AI_bwAG",
 ]
 
 [[tasks]]
@@ -3010,6 +3291,7 @@ disable = [
     "search_blind_pool_tree_or_ffd_array_incremental",
     "search_trans_astar_op_pot_gc_tb_ff",
     "search_trans_astar_op_pot_lmc_tb_gc",
+    "symbolic_search_bw_gbfs_bwG_bwic",
 ]
 
 [[tasks]]

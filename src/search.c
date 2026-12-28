@@ -1325,6 +1325,195 @@ TEST_ONCE(search_dump_tiny)
     searchDumpTiny();
 }
 
+/** Expected stored state of the tiny task: the node data and the state */
+struct tiny_state {
+    int parent;
+    int g;
+    pddl_bool_t closed;
+    int x;
+    int y;
+};
+
+/** Asserts that the stored states of SEARCH are exactly EXP[0..SIZE-1],
+ *  read through pddlSearchNumStates(), pddlSearchGetNode() and
+ *  pddlSearchGetFDRState() */
+static void assertStates(pddl_search_t *search,
+                         const struct tiny_state *exp,
+                         int size)
+{
+    assert(pddlSearchNumStates(search) == (size_t)size);
+    for (int id = 0; id < size; ++id){
+        pddl_search_space_node_t node;
+        int nret = pddlSearchGetNode(search, id, &node);
+        assert(nret == 0);
+        assert(node.id == (pddl_state_id_t)id);
+        if (exp[id].parent < 0){
+            assert(node.parent_id == PDDL_NO_STATE_ID);
+        }else{
+            assert(node.parent_id == (pddl_state_id_t)exp[id].parent);
+        }
+        assert(pddlNumIsPlainInt(&node.g_value));
+        assert(node.g_value.val.i == exp[id].g);
+        assert(node.is_closed == exp[id].closed);
+
+        int state[2] = { -1, -1 };
+        int ret = pddlSearchGetFDRState(search, id, state, &C.err);
+        assert(ret == 0);
+        assert(state[0] == exp[id].x);
+        assert(state[1] == exp[id].y);
+    }
+}
+
+/*
+ * pddlSearchNumStates(), pddlSearchGetNode() and pddlSearchGetFDRState()
+ * return the states stored by blind A* on the tiny task (the same states
+ * as in search_dump_tiny) before and after the init step, in the middle
+ * and at the end of the search, and reading them does not disturb the
+ * search, which still finds an optimal plan.
+ */
+TEST_ONCE(search_states_tiny)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    assert(pddlSearchNumStates(search) == 0);
+    pddl_search_status_t ret = pddlSearchInitStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_CONT);
+    static const struct tiny_state exp_init[] = {
+        { -1, 0, pddl_false, 0, 0 },
+    };
+    assertStates(search, exp_init, 1);
+
+    for (int i = 0; i < 2; ++i){
+        ret = pddlSearchStep(search, &C.err);
+        assert(ret == PDDL_SEARCH_CONT);
+    }
+    static const struct tiny_state exp_mid[] = {
+        { -1, 0, pddl_true, 0, 0 },
+        { 0, 1, pddl_true, 1, 0 },
+        { 0, 2, pddl_false, 0, 1 },
+        { 1, 2, pddl_false, 2, 0 },
+        { 1, 3, pddl_false, 1, 1 },
+    };
+    assertStates(search, exp_mid, 5);
+
+    while (ret == PDDL_SEARCH_CONT)
+        ret = pddlSearchStep(search, &C.err);
+    assert(ret == PDDL_SEARCH_FOUND);
+    static const struct tiny_state exp_end[] = {
+        { -1, 0, pddl_true, 0, 0 },
+        { 0, 1, pddl_true, 1, 0 },
+        { 0, 2, pddl_true, 0, 1 },
+        { 1, 2, pddl_true, 2, 0 },
+        { 1, 3, pddl_true, 1, 1 },
+        { 3, 4, pddl_true, 2, 1 },
+    };
+    assertStates(search, exp_end, 6);
+
+    pddl_plan_op_ids_t plan;
+    pddlPlanOpIDsInit(&plan);
+    int eret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+    assert(eret == 0);
+    assert(planCost(&plan) == 4);
+    pddlPlanOpIDsFree(&plan);
+    pddlSearchDel(search);
+    pddlFDRFree(&fdr);
+}
+
+/** Asserts that pddlSearchGetNode() fails on ID and leaves the node
+ *  untouched */
+static void assertGetNodeFails(const pddl_search_t *search,
+                               pddl_state_id_t id)
+{
+    pddl_search_space_node_t node, node0;
+    memset(&node, 0xab, sizeof(node));
+    memcpy(&node0, &node, sizeof(node));
+    int ret = pddlSearchGetNode(search, id, &node);
+    assert(ret == -1);
+    assert(memcmp(&node, &node0, sizeof(node)) == 0);
+}
+
+/*
+ * pddlSearchGetNode() returns -1 and leaves the node untouched on an ID of
+ * a state that is not stored (before and after the init step), and 0 on
+ * the ID of a stored state.
+ */
+TEST_ONCE(search_get_node_invalid_id)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    // No state is stored before the init step
+    assertGetNodeFails(search, 0);
+
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    assert(st == PDDL_SEARCH_CONT);
+    assert(pddlSearchNumStates(search) == 1);
+    pddl_search_space_node_t node;
+    int ret = pddlSearchGetNode(search, 0, &node);
+    assert(ret == 0);
+    assert(node.id == 0);
+    assertGetNodeFails(search, 1);
+    assertGetNodeFails(search, PDDL_NO_STATE_ID);
+
+    pddlSearchDel(search);
+    pddlFDRFree(&fdr);
+}
+
+/** Asserts that pddlSearchGetFDRState() fails with an error on ID and
+ *  leaves the state untouched */
+static void assertGetFDRStateFails(pddl_search_t *search,
+                                   pddl_state_id_t id)
+{
+    int state[2] = { -7, -7 };
+    assert(!pddlErrIsSet(&C.err));
+    int ret = pddlSearchGetFDRState(search, id, state, &C.err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&C.err));
+    assert(state[0] == -7 && state[1] == -7);
+    pddlErrClear(&C.err);
+}
+
+/*
+ * pddlSearchGetFDRState() returns -1 with the error set and leaves the
+ * state untouched on an ID of a state that is not stored (before and
+ * after the init step), and 0 on the ID of a stored state.
+ */
+TEST_ONCE(search_get_fdr_state_invalid_id)
+{
+    pddl_fdr_t fdr;
+    tinyTaskInit(&fdr, pddl_false);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = &fdr;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    assert(search != NULL);
+
+    // No state is stored before the init step
+    assertGetFDRStateFails(search, 0);
+
+    pddl_search_status_t st = pddlSearchInitStep(search, &C.err);
+    assert(st == PDDL_SEARCH_CONT);
+    assert(pddlSearchNumStates(search) == 1);
+    int state[2] = { -1, -1 };
+    int ret = pddlSearchGetFDRState(search, 0, state, &C.err);
+    assert(ret == 0);
+    assert(state[0] == 0 && state[1] == 0);
+    assertGetFDRStateFails(search, 1);
+    assertGetFDRStateFails(search, PDDL_NO_STATE_ID);
+
+    pddlSearchDel(search);
+    pddlFDRFree(&fdr);
+}
+
 /** Runs the greedy search ALG with goal-count on the tiny task with the
  *  operator y12 until the goal (2, 1) is generated before another (new)
  *  successor of the same state; the state space is dumped right after it

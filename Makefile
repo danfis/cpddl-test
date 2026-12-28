@@ -65,6 +65,7 @@ TESTS += lmc
 TESTS += flow
 TESTS += clique
 TESTS += symbolic_search
+TESTS += symbolic_plan
 TESTS += datalog
 TESTS += homomorphism
 TESTS += endomorphism

@@ -145,6 +145,14 @@ TEST_COND(tnf_heur, tnf, LP)
     _tnf_flow_eq(&C.fdr, &tnf);
 }
 
+/*
+ * The transition normal form is normalized.
+ */
+TEST(tnf_is_normalized, tnf)
+{
+    assert(pddlFDRIsNormalized(&tnf));
+}
+
 TEST(mtnf, fdr)
 {
     unsigned flag = PDDL_FDR_TNF_MULTIPLY_OPS;
@@ -160,6 +168,54 @@ TEST_TEAR_DOWN(mtnf)
 TEST_COND(mtnf_heur, mtnf, LP)
 {
     _tnf_flow_lt(&C.fdr, &tnf);
+}
+
+/*
+ * The transition normal form with multiplied operators is normalized.
+ */
+TEST(mtnf_is_normalized, mtnf)
+{
+    assert(pddlFDRIsNormalized(&tnf));
+}
+
+static int _part_state_has_var(const pddl_fdr_part_state_t *ps, int var)
+{
+    for (int i = 0; i < ps->fact_size; ++i){
+        if (ps->fact[i].var == var)
+            return 1;
+    }
+    return 0;
+}
+
+static int _eff_vars_in_pre(const pddl_fdr_part_state_t *pre,
+                            const pddl_fdr_part_state_t *eff)
+{
+    for (int i = 0; i < eff->fact_size; ++i){
+        if (!_part_state_has_var(pre, eff->fact[i].var))
+            return 0;
+    }
+    return 1;
+}
+
+/*
+ * pddlFDRIsNormalized() returns true if and only if every effect variable
+ * of every operator (and of every conditional effect) is set in the
+ * corresponding precondition.
+ */
+TEST(fdr_is_normalized, fdr)
+{
+    int expected = 1;
+    for (int oi = 0; oi < C.fdr.op.op_size && expected; ++oi){
+        const pddl_fdr_op_t *op = C.fdr.op.op[oi];
+        if (!_eff_vars_in_pre(&op->pre, &op->eff))
+            expected = 0;
+        for (int cei = 0; cei < op->cond_eff_size && expected; ++cei){
+            const pddl_fdr_op_cond_eff_t *ce = op->cond_eff + cei;
+            if (!_eff_vars_in_pre(&ce->pre, &ce->eff))
+                expected = 0;
+        }
+    }
+    assert(!!pddlFDRIsNormalized(&C.fdr) == expected);
 }
 
 static pddl_fdr_conj_exact_t fdrpc;
