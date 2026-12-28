@@ -35,6 +35,7 @@ T_ALL ?= -A -a -p6
 T_FULL ?= -A -a -p6 -m 300
 
 TOOL ?=
+CXX_HEADERS ?=
 
 CFLAGS += -I./
 
@@ -132,6 +133,8 @@ check-all: all
 	./test -c $(T_ALL)
 check-tool: ./scripts/test-tool.py config-tool.toml $(TOPDIR)/bin/pddl-tool
 	$(PYTHON) ./scripts/test-tool.py $(TOOL)
+check-cxx-headers: ./scripts/test-cxx-headers.py $(TOPDIR)/pddl/config.h
+	$(PYTHON) ./scripts/test-cxx-headers.py --cxx "$(CXX)" $(CXX_HEADERS)
 
 check-valgrind: all
 	$(VALGRIND) $(VALGRIND_MEMLEAK_OPTS) ./test -c $(T) -vvv -p 1 2>&1 | tee check.log
@@ -140,11 +143,13 @@ check-segfault: all
 check-gdb: all
 	gdb --ex 'set follow-fork-mode child' --ex run --args ./test -c $(T)
 
-# Run both test suites, but fail if either of them fails
-full-tests: all ./scripts/test-tool.py config-tool.toml $(TOPDIR)/bin/pddl-tool
+# Run all test suites, but fail if any of them fails
+full-tests: all ./scripts/test-tool.py config-tool.toml $(TOPDIR)/bin/pddl-tool \
+            ./scripts/test-cxx-headers.py $(TOPDIR)/pddl/config.h
 	./test -c $(T_FULL); r=$$?; \
 	$(PYTHON) ./scripts/test-tool.py -q $(TOOL); s=$$?; \
-	test $$r -eq 0 -a $$s -eq 0
+	$(PYTHON) ./scripts/test-cxx-headers.py --cxx "$(CXX)" $(CXX_HEADERS); h=$$?; \
+	test $$r -eq 0 -a $$s -eq 0 -a $$h -eq 0
 
 clean:
 	rm -f check.log
@@ -162,4 +167,4 @@ clean-reg:
 
 .PHONY: all clean mrproper clean-reg check check-quick check-all \
         check-valgrind check-gdb check-segfault \
-        check-tool full-tests
+        check-tool check-cxx-headers full-tests
