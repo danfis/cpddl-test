@@ -1128,6 +1128,129 @@ TEST_PANIC_ONCE(disamb_panic_ps_false_if_mutex_with)
     pddlDisamb(&dis, &args, &res);
 }
 
+/** Calls pddlDisamb() that extends dset, and checks its outputs.
+ *  exp_ids is a list of the sets whose IDs must be output, and exp_dset is a
+ *  list of all sets in dset after the call, see exCheckSets(). */
+static void idsExCheck(pddl_disamb_t *dis,
+                       pddl_disamb_alg_t alg,
+                       const char *ps_desc,
+                       pddl_bool_t only_nontrivial,
+                       int min_size,
+                       pddl_set_iset_t *dset,
+                       const char *exp_ids,
+                       const char *exp_dset)
+{
+    PDDL_ISET(ps);
+    exSet(&ps, ps_desc);
+    pddl_disamb_args_t args = {
+        .ps = &ps,
+        .alg = alg,
+        .only_nontrivial = only_nontrivial,
+        .disamb_min_size = min_size,
+    };
+    PDDL_ISET(ids);
+    PDDL_ISET(implied);
+    PDDL_ISET(dead);
+    pddl_disamb_result_t res = {
+        .implied_facts = &implied,
+        .disamb = dset,
+        .disamb_ids = &ids,
+        .dead_facts = &dead,
+    };
+    pddlDisamb(dis, &args, &res);
+    exCheckSets(dset, exp_dset);
+
+    pddl_set_iset_t output;
+    pddlSetISetInit(&output);
+    PDDL_ISET_FOR_EACH(&ids, id){
+        assert(id >= 0 && id < pddlSetISetSize(dset));
+        pddlSetISetAdd(&output, pddlSetISetGet(dset, id));
+    }
+    exCheckSets(&output, exp_ids);
+    pddlSetISetFree(&output);
+
+    // The other outputs do not depend on .only_nontrivial, .disamb_min_size,
+    // and on whether the disambiguations are stored
+    PDDL_ISET(exp_implied);
+    PDDL_ISET(exp_dead);
+    pddl_disamb_args_t args2 = { .ps = &ps, .alg = alg };
+    pddl_disamb_result_t res2 = {
+        .implied_facts = &exp_implied,
+        .dead_facts = &exp_dead,
+    };
+    pddlDisamb(dis, &args2, &res2);
+    assert(res.is_dead == res2.is_dead);
+    assert(res.disambiguated == res2.disambiguated);
+    assert(pddlISetEq(&implied, &exp_implied));
+    assert(pddlISetEq(&dead, &exp_dead));
+
+    pddlISetFree(&exp_implied);
+    pddlISetFree(&exp_dead);
+    pddlISetFree(&implied);
+    pddlISetFree(&dead);
+    pddlISetFree(&ids);
+    pddlISetFree(&ps);
+}
+
+static void disambIdsEx(pddl_disamb_alg_t alg)
+{
+    // Disambiguations for {a} are {1,2}, {5}, {6,7}, {9}, and {a}, where only
+    // {6,7} is trivial. For the empty set, all of them are trivial.
+    pddl_disamb_t dis;
+    exInitFiveMGroups(&dis);
+    pddl_set_iset_t dset;
+    pddlSetISetInit(&dset);
+
+    idsExCheck(&dis, alg, "a", pddl_true, 3, &dset, "", "");
+    idsExCheck(&dis, alg, "a", pddl_true, 2, &dset, "12", "12");
+    idsExCheck(&dis, alg, "a", pddl_false, 2, &dset, "12 67", "12 67");
+    // Nothing new is stored, but the ID is output again
+    idsExCheck(&dis, alg, "a", pddl_true, 2, &dset, "12", "12 67");
+    idsExCheck(&dis, alg, "", pddl_false, 3, &dset, "012 345",
+               "12 67 012 345");
+    idsExCheck(&dis, alg, "a", pddl_true, 1, &dset, "12 5 9 a",
+               "12 67 012 345 5 9 a");
+    idsExCheck(&dis, alg, "a", pddl_true, 0, &dset, "12 5 9 a",
+               "12 67 012 345 5 9 a");
+    // Dead input
+    idsExCheck(&dis, alg, "0a", pddl_false, 0, &dset, "",
+               "12 67 012 345 5 9 a");
+
+    pddlSetISetFree(&dset);
+    pddlDisambFree(&dis);
+}
+
+/*
+ * Hand-made example: IDs of the stored disambiguations and the limit on their
+ * size.
+ */
+TEST_ONCE(disamb_ids_ex)
+{
+    disambIdsEx(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_ids_ex but with the minimal algorithm.
+ */
+TEST_COND(disamb_ids_ex_min, disamb_ids_ex, CADICAL)
+{
+    disambIdsEx(PDDL_DISAMB_MINIMAL);
+}
+
+/*
+ * .disamb_ids cannot be used without .disamb.
+ */
+TEST_PANIC_ONCE(disamb_panic_disamb_ids)
+{
+    pddl_disamb_t dis;
+    exInit(&dis, 4, "01 23", "", "");
+    PDDL_ISET(set);
+    PDDL_ISET(ids);
+    pddl_disamb_args_t args = { .ps = &set };
+    pddl_disamb_result_t res = { .disamb_ids = &ids };
+    pddlDisamb(&dis, &args, &res);
+}
+
 /** All outputs of pddlDisamb() */
 struct output {
     pddl_iset_t implied;
