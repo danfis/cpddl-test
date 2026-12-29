@@ -50,6 +50,7 @@ TESTS += mutex
 TESTS += h1
 TESTS += hm
 TESTS += disamb
+TESTS += disamb_task
 TESTS += sym
 TESTS += irrelevance
 TESTS += invertible
