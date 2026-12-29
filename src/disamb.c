@@ -374,24 +374,64 @@ TEST_COND(disambiguation_min_full, disambiguation, CADICAL)
     pddlDisambFree(&dis);
 }
 
-/** Adds a mutex group consisting of the facts from, ..., to */
-static void exAddMGroup(pddl_mgroups_t *mgs,
-                        int from,
-                        int to,
-                        pddl_bool_t is_exactly_one)
+/** Disambiguates the goal and prints all implied facts, i.e., also those that
+ *  are already in the goal, and the disambiguations of all mutex groups. */
+static void disambGoal(pddl_disamb_alg_t alg)
 {
-    PDDL_ISET(set);
-    for (int fact = from; fact <= to; ++fact)
-        pddlISetAdd(&set, fact);
-    pddl_mgroup_t *mg = pddlMGroupsAdd(mgs, &set);
-    mg->is_exactly_one = is_exactly_one;
-    pddlISetFree(&set);
+    const pddl_strips_t *strips = &mg_strips.strips;
+    pddl_disamb_t dis;
+    pddlDisambInit(&dis, strips->fact.fact_size, &mutex, &mg_strips.mg);
+
+    PDDL_ISET(implied);
+    pddl_set_iset_t disamb;
+    pddlSetISetInit(&disamb);
+    pddl_disamb_args_t args = {
+        .ps = &strips->goal,
+        .alg = alg,
+    };
+    pddl_disamb_result_t res = {
+        .implied_facts = &implied,
+        .disamb = &disamb,
+    };
+    pddlDisamb(&dis, &args, &res);
+
+    printf("Goal:");
+    pddlFactsPrintSet(&strips->goal, &strips->fact, " ", "", stdout);
+    printf("\n");
+    if (res.is_dead){
+        printf("Dead\n");
+    }else{
+        printf("Implied facts:");
+        pddlFactsPrintSet(&implied, &strips->fact, " ", "", stdout);
+        printf("\n");
+        printf("Disambiguations:\n");
+        PDDL_SET_ISET_FOR_EACH(&disamb, set){
+            printf(" ");
+            pddlFactsPrintSet(set, &strips->fact, " ", "", stdout);
+            printf("\n");
+        }
+    }
+
+    pddlSetISetFree(&disamb);
+    pddlISetFree(&implied);
+    pddlDisambFree(&dis);
 }
 
-static void exAddMutex(pddl_mutex_pairs_t *mutex, int f1, int f2)
+/*
+ * Implied facts and disambiguations of all mutex groups obtained from the
+ * goal with the arc consistency algorithm.
+ */
+TEST(disamb_goal, disamb_root)
 {
-    int ret = pddlMutexPairsAdd(mutex, f1, f2);
-    assert(ret == 0);
+    disambGoal(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_goal but with the minimal algorithm.
+ */
+TEST_COND(disamb_goal_min, disambiguation_min, CADICAL)
+{
+    disambGoal(PDDL_DISAMB_MINIMAL);
 }
 
 /** Adds the set of facts given as a string of (single-digit) hexadecimal
@@ -400,6 +440,54 @@ static void exSet(pddl_iset_t *set, const char *facts)
 {
     for (const char *c = facts; *c != 0x0; ++c)
         pddlISetAdd(set, (*c >= 'a' ? *c - 'a' + 10 : *c - '0'));
+}
+
+/** Initializes the disambiguation of a hand-made example.
+ *  exactly_one and other are space-separated lists of mutex groups that are
+ *  and are not exactly-one, respectively. mutex is a space-separated list of
+ *  mutex pairs. Sets of facts are in the format of exSet(). */
+static void exInit(pddl_disamb_t *dis,
+                   int fact_size,
+                   const char *exactly_one,
+                   const char *other,
+                   const char *mutex)
+{
+    char buf[128];
+    pddl_mgroups_t mgs;
+    pddlMGroupsInitEmpty(&mgs);
+    const char *groups[2] = { exactly_one, other };
+    for (int i = 0; i < 2; ++i){
+        assert(strlen(groups[i]) < sizeof(buf));
+        strcpy(buf, groups[i]);
+        for (char *t = strtok(buf, " "); t != NULL; t = strtok(NULL, " ")){
+            PDDL_ISET(set);
+            exSet(&set, t);
+            pddl_mgroup_t *mg = pddlMGroupsAdd(&mgs, &set);
+            mg->is_exactly_one = (i == 0);
+            pddlISetFree(&set);
+        }
+    }
+
+    pddl_mutex_pairs_t mx;
+    pddlMutexPairsInit(&mx, fact_size);
+    assert(strlen(mutex) < sizeof(buf));
+    strcpy(buf, mutex);
+    for (char *t = strtok(buf, " "); t != NULL; t = strtok(NULL, " ")){
+        PDDL_ISET(set);
+        exSet(&set, t);
+        // The set has only one element for a pair of the same facts
+        int size = pddlISetSize(&set);
+        assert(size == 1 || size == 2);
+        int ret = pddlMutexPairsAdd(&mx, pddlISetGet(&set, 0),
+                                    pddlISetGet(&set, size - 1));
+        assert(ret == 0);
+        pddlISetFree(&set);
+    }
+
+    int ret = pddlDisambInit(dis, fact_size, &mx, &mgs);
+    assert(ret == 0);
+    pddlMutexPairsFree(&mx);
+    pddlMGroupsFree(&mgs);
 }
 
 /** Checks that ss contains exactly the sets described by the
@@ -426,6 +514,18 @@ static void exCheckSets(pddl_set_iset_t *ss, const char *desc)
     pddlISetFree(&found);
 }
 
+/** Input of a hand-made example. Sets are in the format of exSet(). */
+struct ex_input {
+    const char *ps;
+    /** Not used if NULL */
+    const char *ps_false;
+    /** .ps_false_if_mutex_with, not used if NULL */
+    const char *ps_false_if_mutex_with;
+    pddl_bool_t only_disjoint_mgroups;
+    /** If true, no mutex group is selected */
+    pddl_bool_t select_no_mgroup;
+};
+
 struct ex_expected {
     pddl_bool_t is_dead;
     pddl_bool_t disambiguated;
@@ -437,132 +537,172 @@ struct ex_expected {
     const char *disamb_nontrivial;
 };
 
-/** Disambiguates ps_desc with and without .only_nontrivial and compares the
- *  results with the expected ones. */
-static void exCheck(pddl_disamb_t *dis,
-                    pddl_disamb_alg_t alg,
-                    const char *ps_desc,
-                    pddl_bool_t only_disjoint_mgroups,
-                    struct ex_expected expected)
+/** Runs one variant of the example, see exCheck(). */
+static void exCheckVariant(pddl_disamb_t *dis,
+                           pddl_disamb_alg_t alg,
+                           struct ex_input input,
+                           struct ex_expected expected,
+                           pddl_bool_t only_nontrivial,
+                           pddl_bool_t use_bitsets,
+                           pddl_bool_t null_as_empty)
 {
-    PDDL_ISET(ps);
-    PDDL_ISET(exp_implied);
-    PDDL_ISET(exp_dead);
-    exSet(&ps, ps_desc);
-    exSet(&exp_implied, expected.implied);
-    exSet(&exp_dead, expected.dead);
-
-    for (int only_nontrivial = 0; only_nontrivial < 2; ++only_nontrivial){
-        PDDL_ISET(implied);
-        PDDL_ISET(dead);
-        pddl_set_iset_t dset;
-        pddlSetISetInit(&dset);
-        pddl_disamb_args_t args = {
-            .ps = &ps,
-            .alg = alg,
-            .only_disjoint_mgroups = only_disjoint_mgroups,
-            .only_nontrivial = only_nontrivial,
-        };
-        pddl_disamb_result_t res = {
-            .implied_facts = &implied,
-            .dead_facts = &dead,
-            .disamb = &dset,
-        };
-        pddlDisamb(dis, &args, &res);
-        assert(res.is_dead == expected.is_dead);
-        assert(res.disambiguated == expected.disambiguated);
-        assert(pddlISetEq(&implied, &exp_implied));
-        assert(pddlISetEq(&dead, &exp_dead));
-        if (only_nontrivial){
-            exCheckSets(&dset, expected.disamb_nontrivial);
+    // Input sets: .ps, .ps_false, .ps_false_if_mutex_with
+    const char *desc[3] = {
+        input.ps, input.ps_false, input.ps_false_if_mutex_with
+    };
+    pddl_iset_t set[3];
+    pddl_bitset_t bitset[3];
+    const pddl_iset_t *set_arg[3] = { NULL, NULL, NULL };
+    const pddl_bitset_t *bitset_arg[3] = { NULL, NULL, NULL };
+    for (int i = 0; i < 3; ++i){
+        pddlISetInit(&set[i]);
+        pddlBitsetInit(&bitset[i], dis->fact_size);
+        if (desc[i] != NULL)
+            exSet(&set[i], desc[i]);
+        pddlBitsetOrISet(&bitset[i], &set[i]);
+        if (desc[i] == NULL && !null_as_empty)
+            continue;
+        if (use_bitsets){
+            bitset_arg[i] = &bitset[i];
         }else{
-            exCheckSets(&dset, expected.disamb);
+            set_arg[i] = &set[i];
         }
-        pddlSetISetFree(&dset);
-        pddlISetFree(&implied);
-        pddlISetFree(&dead);
     }
 
-    pddlISetFree(&ps);
+    PDDL_ISET(empty);
+    pddl_disamb_args_t args = {
+        .ps = set_arg[0],
+        .bps = bitset_arg[0],
+        .ps_false = set_arg[1],
+        .bps_false = bitset_arg[1],
+        .ps_false_if_mutex_with = set_arg[2],
+        .bps_false_if_mutex_with = bitset_arg[2],
+        .alg = alg,
+        .mgroup_select_using_facts = (input.select_no_mgroup ? &empty : NULL),
+        .only_disjoint_mgroups = input.only_disjoint_mgroups,
+        .only_nontrivial = only_nontrivial,
+    };
+    PDDL_ISET(implied);
+    PDDL_ISET(dead);
+    pddl_set_iset_t dset;
+    pddlSetISetInit(&dset);
+    pddl_disamb_result_t res = {
+        .implied_facts = &implied,
+        .dead_facts = &dead,
+        .disamb = &dset,
+    };
+    pddlDisamb(dis, &args, &res);
+
+    PDDL_ISET(exp_implied);
+    PDDL_ISET(exp_dead);
+    exSet(&exp_implied, expected.implied);
+    exSet(&exp_dead, expected.dead);
+    assert(res.is_dead == expected.is_dead);
+    assert(res.disambiguated == expected.disambiguated);
+    assert(pddlISetEq(&implied, &exp_implied));
+    assert(pddlISetEq(&dead, &exp_dead));
+    if (only_nontrivial){
+        exCheckSets(&dset, expected.disamb_nontrivial);
+    }else{
+        exCheckSets(&dset, expected.disamb);
+    }
+
     pddlISetFree(&exp_implied);
     pddlISetFree(&exp_dead);
+    pddlSetISetFree(&dset);
+    pddlISetFree(&implied);
+    pddlISetFree(&dead);
+    for (int i = 0; i < 3; ++i){
+        pddlISetFree(&set[i]);
+        pddlBitsetFree(&bitset[i]);
+    }
+}
+
+/** Compares the results of the disambiguation with the expected ones in all
+ *  combinations of these variants, which must not differ:
+ *  - with and without .only_nontrivial (except for .disamb);
+ *  - with the input given as sets and as bitsets;
+ *  - with the unused inputs set to NULL and to an empty set. */
+static void exCheck(pddl_disamb_t *dis,
+                    pddl_disamb_alg_t alg,
+                    struct ex_input input,
+                    struct ex_expected expected)
+{
+    for (int v = 0; v < 8; ++v){
+        exCheckVariant(dis, alg, input, expected,
+                       (v & 1) != 0, (v & 2) != 0, (v & 4) != 0);
+    }
+}
+
+/** Checks that the input is detected as dead and dead_facts are exactly all
+ *  facts of the selected mutex groups. */
+static void exCheckDead(pddl_disamb_t *dis,
+                        pddl_disamb_alg_t alg,
+                        struct ex_input input,
+                        const char *dead_facts)
+{
+    exCheck(dis, alg, input, (struct ex_expected){
+                .is_dead = pddl_true,
+                .disambiguated = pddl_true,
+                .implied = "",
+                .dead = dead_facts,
+                .disamb = "",
+                .disamb_nontrivial = "" });
+}
+
+/** Five exactly-one mutex groups, and the pair {5, 8} that comes from a mutex
+ *  group that is not exactly-one. */
+static void exInitFiveMGroups(pddl_disamb_t *dis)
+{
+    exInit(dis, 12, "012 345 67 89 ab", "58", "0a 3a 4a");
 }
 
 static void disambNontrivialEx(pddl_disamb_alg_t alg)
 {
-    pddl_mgroups_t mgs;
-    pddl_mutex_pairs_t mx;
     pddl_disamb_t dis;
-
-    // Five exactly-one mutex groups, and the pair {5, 8} that comes from
-    // a mutex group that is not exactly-one
-    pddlMGroupsInitEmpty(&mgs);
-    exAddMGroup(&mgs, 0, 2, pddl_true);
-    exAddMGroup(&mgs, 3, 5, pddl_true);
-    exAddMGroup(&mgs, 6, 7, pddl_true);
-    exAddMGroup(&mgs, 8, 9, pddl_true);
-    exAddMGroup(&mgs, 10, 11, pddl_true);
-    PDDL_ISET(pair);
-    PDDL_ISET_ADD(&pair, 5, 8);
-    pddlMGroupsAdd(&mgs, &pair);
-    pddlISetFree(&pair);
-    pddlMutexPairsInit(&mx, 12);
-    exAddMutex(&mx, 0, 10);
-    exAddMutex(&mx, 3, 10);
-    exAddMutex(&mx, 4, 10);
-    int ret = pddlDisambInit(&dis, 12, &mx, &mgs);
-    assert(ret == 0);
+    exInitFiveMGroups(&dis);
 
     // {8, 9} is reduced only by propagation from {3, 4, 5}
-    exCheck(&dis, alg, "a", pddl_false, (struct ex_expected){
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "a" },
+            (struct ex_expected){
                 .disambiguated = pddl_true,
                 .implied = "59a",
                 .dead = "0348b",
                 .disamb = "12 5 67 9 a",
                 .disamb_nontrivial = "12 5 9 a" });
-    exCheck(&dis, alg, "a", pddl_true, (struct ex_expected){
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "a", .only_disjoint_mgroups = pddl_true },
+            (struct ex_expected){
                 .disambiguated = pddl_true,
                 .implied = "59",
                 .dead = "0348",
                 .disamb = "12 5 67 9",
                 .disamb_nontrivial = "12 5 9" });
     // Nothing is reduced
-    exCheck(&dis, alg, "", pddl_false, (struct ex_expected){
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "" },
+            (struct ex_expected){
                 .implied = "",
                 .dead = "",
                 .disamb = "012 345 67 89 ab",
                 .disamb_nontrivial = "" });
     // Dead input
-    exCheck(&dis, alg, "0a", pddl_false, (struct ex_expected){
-                .is_dead = pddl_true,
-                .disambiguated = pddl_true,
-                .implied = "",
-                .dead = "0123456789ab",
-                .disamb = "",
-                .disamb_nontrivial = "" });
+    exCheckDead(&dis, alg, (struct ex_input){ .ps = "0a" }, "0123456789ab");
     pddlDisambFree(&dis);
-    pddlMutexPairsFree(&mx);
-    pddlMGroupsFree(&mgs);
 
     // {0, 1, 2} is reduced to {1, 2}, which is also a mutex group that is not
     // reduced. The set is still a non-trivial disambiguation of {0, 1, 2}.
-    pddlMGroupsInitEmpty(&mgs);
-    exAddMGroup(&mgs, 0, 2, pddl_true);
-    exAddMGroup(&mgs, 1, 2, pddl_true);
-    exAddMGroup(&mgs, 3, 4, pddl_true);
-    pddlMutexPairsInit(&mx, 5);
-    exAddMutex(&mx, 0, 3);
-    ret = pddlDisambInit(&dis, 5, &mx, &mgs);
-    assert(ret == 0);
-    exCheck(&dis, alg, "3", pddl_false, (struct ex_expected){
+    exInit(&dis, 5, "012 12 34", "", "03");
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "3" },
+            (struct ex_expected){
                 .disambiguated = pddl_true,
                 .implied = "3",
                 .dead = "04",
                 .disamb = "12 3",
                 .disamb_nontrivial = "12 3" });
     pddlDisambFree(&dis);
-    pddlMutexPairsFree(&mx);
-    pddlMGroupsFree(&mgs);
 }
 
 /*
@@ -708,4 +848,545 @@ TEST(disamb_nontrivial, disamb_root)
 TEST_COND(disamb_nontrivial_min, disambiguation_min, CADICAL)
 {
     disambTestNontrivialTask(PDDL_DISAMB_MINIMAL, 300, 3);
+}
+
+/** Checks the task where the fact 3 is unreachable. */
+static void unreachableExCheck(pddl_disamb_t *dis, pddl_disamb_alg_t alg)
+{
+    struct ex_expected exp = {
+        .disambiguated = pddl_true,
+        .implied = "256",
+        .dead = "01347",
+        .disamb = "2 5 6",
+        .disamb_nontrivial = "2 5 6",
+    };
+    exCheck(dis, alg, (struct ex_input){ .ps = "6" }, exp);
+    // Assuming that the fact 1 is false must not make the result weaker
+    exCheck(dis, alg, (struct ex_input){ .ps = "6", .ps_false = "1" }, exp);
+
+    // The unreachable fact is removed even if the input is empty
+    exCheck(dis, alg,
+            (struct ex_input){ .ps = "" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "",
+                .dead = "3",
+                .disamb = "012 45 67",
+                .disamb_nontrivial = "012" });
+    exCheck(dis, alg,
+            (struct ex_input){ .ps = "", .ps_false = "14" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "5",
+                .dead = "134",
+                .disamb = "02 5 67",
+                .disamb_nontrivial = "02 5" });
+
+    // Input with the unreachable fact is dead
+    exCheckDead(dis, alg, (struct ex_input){ .ps = "3" }, "01234567");
+    exCheckDead(dis, alg,
+                (struct ex_input){ .ps = "3",
+                                   .only_disjoint_mgroups = pddl_true },
+                "4567");
+    // Without mutex groups, only the facts assumed to be false are checked,
+    // and an empty .ps_false_if_mutex_with does not give any
+    exCheck(dis, alg,
+            (struct ex_input){ .ps = "3", .select_no_mgroup = pddl_true },
+            (struct ex_expected){
+                .implied = "",
+                .dead = "",
+                .disamb = "",
+                .disamb_nontrivial = "" });
+}
+
+static void disambUnreachableEx(pddl_disamb_alg_t alg)
+{
+    pddl_disamb_t dis;
+    exInit(&dis, 8, "0123 45 67", "", "33 06 46 15");
+    unreachableExCheck(&dis, alg);
+    pddlDisambFree(&dis);
+
+    exInit(&dis, 8, "0123 45 67", "", "06 46 15");
+    pddlDisambAddMutex(&dis, 3, 3);
+    unreachableExCheck(&dis, alg);
+    pddlDisambFree(&dis);
+}
+
+/*
+ * Hand-made example with a fact that is mutex with itself, i.e., unreachable.
+ */
+TEST_ONCE(disamb_unreachable_ex)
+{
+    disambUnreachableEx(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_unreachable_ex but with the minimal algorithm.
+ */
+TEST_COND(disamb_unreachable_ex_min, disamb_unreachable_ex, CADICAL)
+{
+    disambUnreachableEx(PDDL_DISAMB_MINIMAL);
+}
+
+static void disambFalseEx(pddl_disamb_alg_t alg)
+{
+    pddl_disamb_t dis;
+    exInitFiveMGroups(&dis);
+
+    // {8, 9} is reduced only by propagation from {3, 4, 5}
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "", .ps_false = "34" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "59",
+                .dead = "348",
+                .disamb = "012 5 67 9 ab",
+                .disamb_nontrivial = "5 9" });
+    // The input set and the false facts are combined
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "a", .ps_false = "1" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "259a",
+                .dead = "01348b",
+                .disamb = "2 5 67 9 a",
+                .disamb_nontrivial = "2 5 9 a" });
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "6", .ps_false = "7" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "6",
+                .dead = "7",
+                .disamb = "012 345 6 89 ab",
+                .disamb_nontrivial = "6" });
+
+    // All facts of a mutex group are false
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "", .ps_false = "345" },
+                "0123456789ab");
+    // The same fact is assumed to be both true and false
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "6", .ps_false = "6" },
+                "0123456789ab");
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "6",
+                                   .ps_false = "6",
+                                   .only_disjoint_mgroups = pddl_true },
+                "01234589ab");
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "6",
+                                   .ps_false = "6",
+                                   .select_no_mgroup = pddl_true },
+                "");
+    pddlDisambFree(&dis);
+}
+
+/*
+ * Hand-made example: exact results with facts assumed to be false.
+ */
+TEST_ONCE(disamb_false_ex)
+{
+    disambFalseEx(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_false_ex but with the minimal algorithm.
+ */
+TEST_COND(disamb_false_ex_min, disamb_false_ex, CADICAL)
+{
+    disambFalseEx(PDDL_DISAMB_MINIMAL);
+}
+
+static void disambFalseIfMutexEx(pddl_disamb_alg_t alg)
+{
+    // The operator changes the variable {5, 6} from 5 to 6, i.e.,
+    // pre(o) = {5}, and add(o) = res(o) = {6}.
+    // It does not change X = {0, 1, 2} and Y = {3, 4}.
+    pddl_disamb_t dis;
+    exInit(&dis, 7, "012 34 56", "", "05 16 23");
+
+    // Disambiguation from pre(o)
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "5", .only_disjoint_mgroups = pddl_true },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "",
+                .dead = "0",
+                .disamb = "12 34",
+                .disamb_nontrivial = "12" });
+    // Disambiguation from res(o)
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "6", .only_disjoint_mgroups = pddl_true },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "",
+                .dead = "1",
+                .disamb = "02 34",
+                .disamb_nontrivial = "02" });
+    // Combination of pre(o) and add(o)
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "5",
+                               .ps_false_if_mutex_with = "6",
+                               .only_disjoint_mgroups = pddl_true },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "24",
+                .dead = "013",
+                .disamb = "2 4",
+                .disamb_nontrivial = "2 4" });
+    // The fact 5 is mutex with 6, but it must not be assumed to be false,
+    // because it is only in a mutex group that intersects add(o)
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "5", .ps_false_if_mutex_with = "6" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "245",
+                .dead = "0136",
+                .disamb = "2 4 5",
+                .disamb_nontrivial = "2 4 5" });
+    // Union of both kinds of false facts
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "",
+                               .ps_false = "0",
+                               .ps_false_if_mutex_with = "6" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "24",
+                .dead = "013",
+                .disamb = "2 4 56",
+                .disamb_nontrivial = "2 4" });
+
+    // The input contains the fact 1, which is assumed to be false
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "1", .ps_false_if_mutex_with = "6" },
+                "0123456");
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "1",
+                                   .ps_false_if_mutex_with = "6",
+                                   .only_disjoint_mgroups = pddl_true },
+                "3456");
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "1",
+                                   .ps_false_if_mutex_with = "6",
+                                   .select_no_mgroup = pddl_true },
+                "");
+    pddlDisambFree(&dis);
+}
+
+/*
+ * Hand-made example: exact results of the disambiguation of an operator from
+ * its precondition, from its residual set, and from the precondition combined
+ * with the add effect (.ps_false_if_mutex_with).
+ */
+TEST_ONCE(disamb_false_if_mutex_ex)
+{
+    disambFalseIfMutexEx(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_false_if_mutex_ex but with the minimal algorithm.
+ */
+TEST_COND(disamb_false_if_mutex_ex_min, disamb_false_if_mutex_ex, CADICAL)
+{
+    disambFalseIfMutexEx(PDDL_DISAMB_MINIMAL);
+}
+
+/*
+ * .ps_false and .bps_false must not be both non-NULL.
+ */
+TEST_PANIC_ONCE(disamb_panic_ps_false)
+{
+    pddl_disamb_t dis;
+    exInit(&dis, 4, "01 23", "", "");
+    PDDL_ISET(set);
+    PDDL_BITSET(bitset, 4);
+    pddl_disamb_args_t args = {
+        .ps = &set,
+        .ps_false = &set,
+        .bps_false = &bitset,
+    };
+    pddl_disamb_result_t res = PDDL_DISAMB_RESULT_INIT;
+    pddlDisamb(&dis, &args, &res);
+}
+
+/*
+ * .ps_false_if_mutex_with and .bps_false_if_mutex_with must not be both
+ * non-NULL.
+ */
+TEST_PANIC_ONCE(disamb_panic_ps_false_if_mutex_with)
+{
+    pddl_disamb_t dis;
+    exInit(&dis, 4, "01 23", "", "");
+    PDDL_ISET(set);
+    PDDL_BITSET(bitset, 4);
+    pddl_disamb_args_t args = {
+        .ps = &set,
+        .ps_false_if_mutex_with = &set,
+        .bps_false_if_mutex_with = &bitset,
+    };
+    pddl_disamb_result_t res = PDDL_DISAMB_RESULT_INIT;
+    pddlDisamb(&dis, &args, &res);
+}
+
+/** All outputs of pddlDisamb() */
+struct output {
+    pddl_iset_t implied;
+    pddl_bitset_t implied_bs;
+    pddl_iset_t dead;
+    pddl_bitset_t dead_bs;
+    pddl_set_iset_t dset;
+    pddl_disamb_result_t res;
+};
+
+static void outputCompute(struct output *out,
+                          pddl_disamb_t *dis,
+                          const pddl_disamb_args_t *args)
+{
+    pddlISetInit(&out->implied);
+    pddlBitsetInit(&out->implied_bs, dis->fact_size);
+    pddlISetInit(&out->dead);
+    pddlBitsetInit(&out->dead_bs, dis->fact_size);
+    pddlSetISetInit(&out->dset);
+    out->res = (pddl_disamb_result_t){
+        .implied_facts = &out->implied,
+        .implied_facts_bs = &out->implied_bs,
+        .dead_facts = &out->dead,
+        .dead_facts_bs = &out->dead_bs,
+        .disamb = &out->dset,
+    };
+    pddlDisamb(dis, args, &out->res);
+}
+
+static void outputFree(struct output *out)
+{
+    pddlISetFree(&out->implied);
+    pddlBitsetFree(&out->implied_bs);
+    pddlISetFree(&out->dead);
+    pddlBitsetFree(&out->dead_bs);
+    pddlSetISetFree(&out->dset);
+}
+
+static void outputAssertEq(const struct output *o1, const struct output *o2)
+{
+    assert(o1->res.is_dead == o2->res.is_dead);
+    assert(o1->res.disambiguated == o2->res.disambiguated);
+    assert(pddlISetEq(&o1->implied, &o2->implied));
+    assert(pddlBitsetEq(&o1->implied_bs, &o2->implied_bs));
+    assert(pddlISetEq(&o1->dead, &o2->dead));
+    assert(pddlBitsetEq(&o1->dead_bs, &o2->dead_bs));
+    // Both contain only unique sets, so this means they are equal
+    assert(pddlSetISetSize(&o1->dset) == pddlSetISetSize(&o2->dset));
+    PDDL_SET_ISET_FOR_EACH(&o1->dset, set)
+        assert(pddlSetISetContains(&o2->dset, set));
+}
+
+/** Returns true if the fact is mutex with some fact from the set. Facts that
+ *  are mutex with themselves are mutex with everything. */
+static pddl_bool_t isMutexWithSet(const pddl_mutex_pairs_t *mx,
+                                  int fact,
+                                  const pddl_iset_t *set)
+{
+    PDDL_ISET_FOR_EACH(set, fact2){
+        if (pddlMutexPairsIsMutex(mx, fact, fact2)
+                || pddlMutexPairsIsMutex(mx, fact, fact)
+                || pddlMutexPairsIsMutex(mx, fact2, fact2)){
+            return pddl_true;
+        }
+    }
+    return pddl_false;
+}
+
+/** Checks that using X as .ps_false_if_mutex_with is the same as
+ *  using the corresponding set of false facts directly. */
+static void disambTestFalseIfMutex(pddl_disamb_t *dis,
+                                 const pddl_mutex_pairs_t *mx,
+                                 pddl_disamb_alg_t alg,
+                                 const pddl_iset_t *ps,
+                                 const pddl_iset_t *X,
+                                 pddl_bool_t only_disjoint_mgroups)
+{
+    PDDL_ISET(ps_false);
+    for (int mgi = 0; mgi < dis->mgroup_size; ++mgi){
+        PDDL_ISET(mg);
+        pddlBitsetToISet(&dis->mgroup[mgi].fact, &mg);
+        if (pddlISetIsDisjoint(&mg, X)){
+            PDDL_ISET_FOR_EACH(&mg, fact){
+                if (isMutexWithSet(mx, fact, X))
+                    pddlISetAdd(&ps_false, fact);
+            }
+        }
+        pddlISetFree(&mg);
+    }
+    PDDL_BITSET(ps_false_bs, dis->fact_size);
+    pddlBitsetOrISet(&ps_false_bs, &ps_false);
+    PDDL_BITSET(X_bs, dis->fact_size);
+    pddlBitsetOrISet(&X_bs, X);
+
+    struct output out[4];
+    for (int i = 0; i < 4; ++i){
+        pddl_disamb_args_t args = {
+            .ps = ps,
+            .alg = alg,
+            .only_disjoint_mgroups = only_disjoint_mgroups,
+        };
+        if (i == 0){
+            args.ps_false_if_mutex_with = X;
+        }else if (i == 1){
+            args.bps_false_if_mutex_with = &X_bs;
+        }else if (i == 2){
+            args.ps_false = &ps_false;
+        }else{
+            args.bps_false = &ps_false_bs;
+        }
+        outputCompute(&out[i], dis, &args);
+    }
+    for (int i = 1; i < 4; ++i)
+        outputAssertEq(&out[0], &out[i]);
+
+    for (int i = 0; i < 4; ++i)
+        outputFree(&out[i]);
+    pddlISetFree(&ps_false);
+    pddlBitsetFree(&ps_false_bs);
+    pddlBitsetFree(&X_bs);
+}
+
+static void disambTestFalseIfMutexTask(pddl_disamb_alg_t alg,
+                                     int max_ops,
+                                     int op_step)
+{
+    const pddl_strips_t *strips = &mg_strips.strips;
+    pddl_disamb_t dis;
+    pddlDisambInit(&dis, strips->fact.fact_size, &mutex, &mg_strips.mg);
+    for (int op_id = 0; op_id < strips->op.op_size && op_id < max_ops;
+            op_id += op_step){
+        const pddl_strips_op_t *op = strips->op.op[op_id];
+        disambTestFalseIfMutex(&dis, &mutex, alg, &op->pre, &op->add_eff,
+                             pddl_false);
+        disambTestFalseIfMutex(&dis, &mutex, alg, &op->pre, &op->add_eff,
+                             pddl_true);
+    }
+    pddlDisambFree(&dis);
+}
+
+/*
+ * .ps_false_if_mutex_with gives the same result as .ps_false with
+ * the corresponding facts computed in the test. Uses operator preconditions
+ * and add effects, and the arc consistency algorithm.
+ */
+TEST(disamb_false_if_mutex, disamb_root)
+{
+    disambTestFalseIfMutexTask(PDDL_DISAMB_ARC_CONSISTENCY, 500, 1);
+}
+
+/*
+ * Same as disamb_false_if_mutex but with the minimal algorithm.
+ */
+TEST_COND(disamb_false_if_mutex_min, disambiguation_min, CADICAL)
+{
+    disambTestFalseIfMutexTask(PDDL_DISAMB_MINIMAL, 300, 3);
+}
+
+/** Checks that the combination of pre(o) and add(o) is at least as strong as
+ *  the disambiguation from pre(o) and from res(o). */
+static void disambTestCombineOp(pddl_disamb_t *dis,
+                                const pddl_mutex_pairs_t *mx,
+                                pddl_disamb_alg_t alg,
+                                const pddl_fdr_vars_t *vars,
+                                const pddl_fdr_op_t *op)
+{
+    PDDL_ISET(pre);
+    PDDL_ISET(add);
+    PDDL_ISET(res);
+    pddlFDRPartStateToGlobalIDs(&op->pre, vars, &pre);
+    pddlFDRPartStateToGlobalIDs(&op->eff, vars, &add);
+    // res(o) = (pre(o) \ del(o)) + add(o)
+    pddlISetUnion(&res, &add);
+    for (int i = 0; i < op->pre.fact_size; ++i){
+        const pddl_fdr_fact_t *f = op->pre.fact + i;
+        if (!pddlFDRPartStateIsSet(&op->eff, f->var))
+            pddlISetAdd(&res, vars->var[f->var].val[f->val].global_id);
+    }
+
+    if (!pddlMutexPairsIsMutexSet(mx, &add)){
+        pddl_disamb_args_t args_pre = {
+            .ps = &pre,
+            .alg = alg,
+            .only_disjoint_mgroups = pddl_true,
+        };
+        pddl_disamb_args_t args_res = args_pre;
+        args_res.ps = &res;
+        pddl_disamb_args_t args_both = args_pre;
+        args_both.ps_false_if_mutex_with = &add;
+
+        struct output out_pre, out_res, out_both;
+        outputCompute(&out_pre, dis, &args_pre);
+        outputCompute(&out_res, dis, &args_res);
+        outputCompute(&out_both, dis, &args_both);
+        if (out_pre.res.is_dead || out_res.res.is_dead)
+            assert(out_both.res.is_dead);
+        if (!out_both.res.is_dead){
+            assert(pddlISetIsSubset(&out_pre.dead, &out_both.dead));
+            assert(pddlISetIsSubset(&out_res.dead, &out_both.dead));
+        }
+        outputFree(&out_pre);
+        outputFree(&out_res);
+        outputFree(&out_both);
+    }
+
+    pddlISetFree(&pre);
+    pddlISetFree(&add);
+    pddlISetFree(&res);
+}
+
+static void disambTestCombineTask(pddl_disamb_alg_t alg,
+                                  int max_ops,
+                                  int op_step)
+{
+    pddl_fdr_config_t cfg = PDDL_FDR_CONFIG_INIT;
+    cfg.var.alg = PDDL_FDR_VARS_ALG_LARGEST_FIRST;
+    pddl_fdr_t fdr;
+    int ret = pddlFDRInitFromStrips(&fdr, &C.strips, &C.mg, &C.mutex, &cfg,
+                                    &C.err);
+    assert(ret == 0);
+    if (fdr.has_cond_eff){
+        pddlFDRFree(&fdr);
+        return;
+    }
+
+    pddl_mgroups_t mgs;
+    pddlMGroupsInitEmpty(&mgs);
+    pddlMGroupsAddFDRVars(&mgs, &fdr.var);
+    pddl_mutex_pairs_t mx;
+    pddlFDRMutexPairsInitCopy(&mx, &C.mutex, &fdr);
+    pddlMutexPairsAddMGroups(&mx, &mgs);
+
+    pddl_disamb_t dis;
+    pddlDisambInit(&dis, fdr.var.global_id_size, &mx, &mgs);
+    for (int op_id = 0; op_id < fdr.op.op_size && op_id < max_ops;
+            op_id += op_step){
+        disambTestCombineOp(&dis, &mx, alg, &fdr.var, fdr.op.op[op_id]);
+    }
+
+    pddlDisambFree(&dis);
+    pddlMutexPairsFree(&mx);
+    pddlMGroupsFree(&mgs);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * The disambiguation from the precondition combined with the add effect is at
+ * least as strong as the disambiguation from the precondition, and from the
+ * residual set. Uses the arc consistency algorithm on FDR operators.
+ */
+TEST(disamb_combine, disamb_root)
+{
+    disambTestCombineTask(PDDL_DISAMB_ARC_CONSISTENCY, 500, 1);
+}
+
+/*
+ * Same as disamb_combine but with the minimal algorithm.
+ */
+TEST_COND(disamb_combine_min, disambiguation_min, CADICAL)
+{
+    disambTestCombineTask(PDDL_DISAMB_MINIMAL, 300, 3);
 }
