@@ -833,3 +833,354 @@ TEST_COND(disamb_task_plan_min, disamb_task_min, CADICAL)
 {
     testPlan(PDDL_DISAMB_MINIMAL);
 }
+
+
+/** Expected FDR operator. Facts are in the format of exSet(). */
+struct ex_op {
+    const char *pre;
+    const char *eff;
+};
+
+static void exCheckPartState(const pddl_fdr_t *fdr,
+                             const pddl_fdr_part_state_t *ps,
+                             const char *facts)
+{
+    PDDL_ISET(set);
+    PDDL_ISET(expected);
+    pddlFDRPartStateToGlobalIDs(ps, &fdr->var, &set);
+    exSet(&expected, facts);
+    assert(pddlISetEq(&set, &expected));
+    pddlISetFree(&set);
+    pddlISetFree(&expected);
+}
+
+/** Checks the goal and the operators, which must not have any conditional
+ *  effects */
+static void exCheckFDR(const pddl_fdr_t *fdr,
+                       const char *goal,
+                       int op_size,
+                       const struct ex_op *op)
+{
+    exCheckPartState(fdr, &fdr->goal, goal);
+    assert(fdr->op.op_size == op_size);
+    for (int op_id = 0; op_id < op_size; ++op_id){
+        assert(fdr->op.op[op_id]->id == op_id);
+        exCheckPartState(fdr, &fdr->op.op[op_id]->pre, op[op_id].pre);
+        exCheckPartState(fdr, &fdr->op.op[op_id]->eff, op[op_id].eff);
+        assert(fdr->op.op[op_id]->cond_eff_size == 0);
+    }
+}
+
+static void exTaskInit(pddl_disamb_task_t *dt,
+                       const pddl_fdr_t *fdr,
+                       const pddl_mutex_pairs_t *mx,
+                       pddl_disamb_task_ops_t ops)
+{
+    pddl_disamb_task_config_t cfg = PDDL_DISAMB_TASK_CONFIG_INIT;
+    cfg.ops = ops;
+    int ret = pddlDisambTaskInitFDR(dt, fdr, mx, &cfg, &C.err);
+    assert(ret == 0);
+}
+
+/*
+ * Applying disambiguations to hand-made tasks: exact preconditions, effects,
+ * and goal. An operator that has no effects at the end is not removed.
+ */
+TEST_ONCE(disamb_task_apply_ex)
+{
+    // X = {0, 1, 2}, Y = {3, 4}, E = {5, 6}
+    pddl_fdr_t fdr;
+    exFDRInit(&fdr, "322", "6");
+    // Implied facts are 2 and 4, see disamb_task_ex
+    exFDRAddOp(&fdr, "5", "6");
+    // 4 is implied by the precondition, so the effect is redundant
+    exFDRAddOp(&fdr, "2", "4");
+    // Only a part of the effect is redundant
+    exFDRAddOp(&fdr, "2", "46");
+    // Nothing is implied. The effect is redundant, but it stays, because the
+    // precondition is not changed.
+    exFDRAddOp(&fdr, "4", "4");
+    pddl_mutex_pairs_t mx;
+    exMutex(&mx, 7, "05 16 06 23");
+    struct ex_op expected[] = {
+        { "245", "6" }, { "24", "" }, { "24", "6" }, { "4", "4" }
+    };
+
+    pddl_disamb_task_t dt;
+    exTaskInit(&dt, &fdr, &mx, PDDL_DISAMB_TASK_OPS_BOTH);
+    int ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_true, pddl_false,
+                                       &C.err);
+    assert(ret == 0);
+    // Only 2 is consistent with 6, and only 4 is consistent with 2
+    exCheckFDR(&fdr, "246", 4, expected);
+    assert(!fdr.goal_is_unreachable);
+    assert(!fdr.has_cond_eff);
+    // The structure is not changed
+    exCheckCond(&dt, &dt.goal, (struct ex_cond){ pddl_false, "24", "" });
+    exCheckCond(&dt, dt.op + 0, (struct ex_cond){ pddl_false, "24", "" });
+
+    // Applying it again does not change anything
+    ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_true, pddl_true, &C.err);
+    assert(ret == 0);
+    exCheckFDR(&fdr, "246", 4, expected);
+    exCheckCond(&dt, &dt.goal, EX_EMPTY);
+    exCheckCond(&dt, dt.op + 0, EX_EMPTY);
+
+    // If the goal is not dead, the flag keeps its value
+    fdr.goal_is_unreachable = pddl_true;
+    ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_true, pddl_true, &C.err);
+    assert(ret == 0);
+    assert(fdr.goal_is_unreachable);
+    fdr.goal_is_unreachable = pddl_false;
+
+    // Different number of operators
+    exFDRAddOp(&fdr, "5", "6");
+    pddl_err_t err = PDDL_ERR_INIT;
+    ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_true, pddl_true, &err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&err));
+    pddlFDRFree(&fdr);
+
+    // Different number of facts
+    exFDRInit(&fdr, "332", "6");
+    for (int i = 0; i < 4; ++i)
+        exFDRAddOp(&fdr, "2", "4");
+    pddl_err_t err2 = PDDL_ERR_INIT;
+    ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_true, pddl_true, &err2);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&err2));
+    exCheckFDR(&fdr, "6", 4, (struct ex_op[]){
+                    { "2", "4" }, { "2", "4" }, { "2", "4" }, { "2", "4" } });
+
+    pddlDisambTaskFree(&dt);
+    pddlMutexPairsFree(&mx);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * Dead operators and a dead goal: all combinations of removing dead operators
+ * and updating the structure.
+ */
+TEST_ONCE(disamb_task_apply_ex_dead)
+{
+    for (int rm_dead = 0; rm_dead < 2; ++rm_dead){
+        for (int update = 0; update < 2; ++update){
+            // 5 is mutex with all values of {0, 1, 2}
+            pddl_fdr_t fdr;
+            exFDRInit(&fdr, "3222", "5");
+            exFDRAddOp(&fdr, "8", "3");
+            exFDRAddOp(&fdr, "5", "4");
+            exFDRAddOp(&fdr, "1", "7");
+            exFDRAddOp(&fdr, "57", "4");
+            exFDRAddOp(&fdr, "4", "7");
+            pddl_mutex_pairs_t mx;
+            exMutex(&mx, 9, "05 15 25 08 24");
+            pddl_disamb_task_t dt;
+            exTaskInit(&dt, &fdr, &mx, PDDL_DISAMB_TASK_OPS_PRE);
+            assert(pddlSetISetSize(&dt.disamb) == 2);
+            // 6 is implied for all operators that are not dead
+            struct ex_cond orig[] = {
+                { pddl_false, "6", "12" }, EX_DEAD, { pddl_false, "6", "" },
+                EX_DEAD, { pddl_false, "6", "01" }
+            };
+            for (int op_id = 0; op_id < 5; ++op_id)
+                exCheckCond(&dt, dt.op + op_id, orig[op_id]);
+
+            int ret = pddlDisambTaskApplyToFDR(&dt, &fdr, rm_dead, update,
+                                               &C.err);
+            assert(ret == 0);
+            assert(fdr.goal_is_unreachable);
+            if (rm_dead){
+                exCheckFDR(&fdr, "5", 3, (struct ex_op[]){
+                                { "68", "3" }, { "16", "7" }, { "46", "7" } });
+            }else{
+                exCheckFDR(&fdr, "5", 5, (struct ex_op[]){
+                                { "68", "3" }, { "5", "4" }, { "16", "7" },
+                                { "57", "4" }, { "46", "7" } });
+            }
+
+            assert(pddlSetISetSize(&dt.disamb) == 2);
+            exCheckCond(&dt, &dt.goal, EX_DEAD);
+            struct ex_cond only_12 = { pddl_false, "", "12" };
+            struct ex_cond only_01 = { pddl_false, "", "01" };
+            if (update && rm_dead){
+                assert(dt.op_size == 3);
+                exCheckCond(&dt, dt.op + 0, only_12);
+                exCheckCond(&dt, dt.op + 1, EX_EMPTY);
+                exCheckCond(&dt, dt.op + 2, only_01);
+            }else if (update){
+                assert(dt.op_size == 5);
+                exCheckCond(&dt, dt.op + 0, only_12);
+                exCheckCond(&dt, dt.op + 1, EX_DEAD);
+                exCheckCond(&dt, dt.op + 2, EX_EMPTY);
+                exCheckCond(&dt, dt.op + 3, EX_DEAD);
+                exCheckCond(&dt, dt.op + 4, only_01);
+            }else{
+                assert(dt.op_size == 5);
+                for (int op_id = 0; op_id < 5; ++op_id)
+                    exCheckCond(&dt, dt.op + op_id, orig[op_id]);
+            }
+
+            pddlDisambTaskFree(&dt);
+            pddlMutexPairsFree(&mx);
+            pddlFDRFree(&fdr);
+        }
+    }
+}
+
+static void exAddCondEff(pddl_fdr_t *fdr,
+                         pddl_fdr_op_t *op,
+                         const char *pre,
+                         const char *eff)
+{
+    pddl_fdr_op_cond_eff_t *ce = pddlFDROpAddEmptyCondEff(op);
+    exPartState(&ce->pre, &fdr->var, pre);
+    exPartState(&ce->eff, &fdr->var, eff);
+    fdr->has_cond_eff = pddl_true;
+}
+
+/*
+ * The flag .has_cond_eff is updated if the last conditional effect is
+ * normalized away, and if the last operator with conditional effects is
+ * removed.
+ */
+TEST_ONCE(disamb_task_apply_ex_cond_eff)
+{
+    // 3 is implied by 5
+    pddl_fdr_t fdr;
+    exFDRInit(&fdr, "322", "");
+    exAddCondEff(&fdr, exFDRAddOp(&fdr, "5", "6"), "3", "0");
+    exAddCondEff(&fdr, exFDRAddOp(&fdr, "5", "6"), "4", "0");
+    pddl_mutex_pairs_t mx;
+    exMutex(&mx, 7, "45");
+    pddl_disamb_task_t dt;
+    exTaskInit(&dt, &fdr, &mx, PDDL_DISAMB_TASK_OPS_PRE);
+    int ret = pddlDisambTaskApplyToFDR(&dt, &fdr, pddl_false, pddl_false,
+                                       &C.err);
+    assert(ret == 0);
+    exCheckFDR(&fdr, "", 2, (struct ex_op[]){ { "35", "06" }, { "35", "6" } });
+    assert(!fdr.has_cond_eff);
+    pddlDisambTaskFree(&dt);
+    pddlMutexPairsFree(&mx);
+    pddlFDRFree(&fdr);
+
+    // The operator with the conditional effect is dead
+    for (int rm_dead = 0; rm_dead < 2; ++rm_dead){
+        exFDRInit(&fdr, "322", "");
+        exAddCondEff(&fdr, exFDRAddOp(&fdr, "5", "6"), "3", "0");
+        exFDRAddOp(&fdr, "3", "4");
+        exMutex(&mx, 7, "35 45");
+        exTaskInit(&dt, &fdr, &mx, PDDL_DISAMB_TASK_OPS_PRE);
+        ret = pddlDisambTaskApplyToFDR(&dt, &fdr, rm_dead, pddl_false, &C.err);
+        assert(ret == 0);
+        assert(fdr.op.op_size == (rm_dead ? 1 : 2));
+        assert(!!fdr.has_cond_eff == !rm_dead);
+        pddlDisambTaskFree(&dt);
+        pddlMutexPairsFree(&mx);
+        pddlFDRFree(&fdr);
+    }
+}
+
+/** Initializes fdr as a copy of C.fdr to which disambiguations are applied.
+ *  Returns false if ops cannot be used, because of conditional effects. */
+static pddl_bool_t fdrApply(pddl_fdr_t *fdr, pddl_disamb_task_ops_t ops)
+{
+    if (C.fdr.has_cond_eff && ops != PDDL_DISAMB_TASK_OPS_PRE)
+        return pddl_false;
+    pddlFDRInitCopy(fdr, &C.fdr);
+    pddl_disamb_task_config_t cfg = PDDL_DISAMB_TASK_CONFIG_INIT;
+    cfg.ops = ops;
+    pddl_disamb_task_t dt;
+    taskInit(&dt, fdr, &cfg);
+    int ret = pddlDisambTaskApplyToFDR(&dt, fdr, pddl_true, pddl_true, &C.err);
+    assert(ret == 0);
+    assert(dt.op_size == fdr->op.op_size);
+    pddlDisambTaskFree(&dt);
+    return pddl_true;
+}
+
+/*
+ * The known plan is also a plan of the task to which disambiguations were
+ * applied, and it has the same cost.
+ */
+TEST(disamb_task_apply_plan, disamb_task_root)
+{
+    // Not every task has a known plan
+    if (C.plan_file_path[0] == 0x0)
+        return;
+
+    pddl_plan_file_fdr_t plan;
+    int ret = pddlPlanFileFDRInit(&plan, &C.fdr, C.plan_file_path, &C.err);
+    assert(ret == 0);
+    for (int i = 0; i < OPS_ALL_SIZE; ++i){
+        pddl_fdr_t fdr;
+        if (!fdrApply(&fdr, ops_all[i]))
+            continue;
+        // This checks also that the operators are applicable
+        pddl_plan_file_fdr_t plan2;
+        ret = pddlPlanFileFDRInit(&plan2, &fdr, C.plan_file_path, &C.err);
+        assert(ret == 0);
+        assert(plan2.cost == plan.cost);
+        assert(plan2.state_size == plan.state_size);
+        for (int si = 0; si < plan.state_size; ++si){
+            assert(memcmp(plan2.state[si], plan.state[si],
+                          sizeof(int) * fdr.var.var_size) == 0);
+        }
+        const int *last_state = plan2.state[plan2.state_size - 1];
+        assert(pddlFDRPartStateIsConsistentWithState(&fdr.goal, last_state));
+        assert(!fdr.goal_is_unreachable);
+        pddlPlanFileFDRFree(&plan2);
+        pddlFDRFree(&fdr);
+    }
+    pddlPlanFileFDRFree(&plan);
+}
+
+/** Returns the cost of an optimal plan, or -1 if the task is unsolvable */
+static int optimalPlanCost(const pddl_fdr_t *fdr)
+{
+    pddl_heur_t *heur = pddlHeurLMCut(fdr, &C.err);
+    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
+    cfg.fdr.task = fdr;
+    cfg.fdr.heur = heur;
+    cfg.alg = PDDL_SEARCH_ASTAR;
+    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
+    int st = pddlSearchInitStep(search, &C.err);
+    while (st == PDDL_SEARCH_CONT)
+        st = pddlSearchStep(search, &C.err);
+
+    int cost = -1;
+    if (st == PDDL_SEARCH_FOUND){
+        pddl_plan_op_ids_t plan;
+        pddlPlanOpIDsInit(&plan);
+        int ret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
+        assert(ret == 0);
+        assert(pddlNumIsPlainInt(&plan.cost) && plan.cost.delta == 0);
+        cost = plan.cost.val.i;
+        pddlPlanOpIDsFree(&plan);
+    }else{
+        assert(st == PDDL_SEARCH_EXHAUSTED);
+    }
+    pddlSearchDel(search);
+    pddlHeurDel(heur);
+    return cost;
+}
+
+/*
+ * The optimal cost does not change if disambiguations are applied to the task.
+ * Uses only the strongest disambiguation to keep the test fast.
+ */
+TEST(disamb_task_apply_search, search_astar_lmc)
+{
+    pddlFDRMutexPairsInitCopy(&fdr_mutex, &C.mutex, &C.fdr);
+    pddlMutexPairsAddFDRVars(&fdr_mutex, &C.fdr.var);
+    pddl_fdr_t fdr;
+    if (fdrApply(&fdr, PDDL_DISAMB_TASK_OPS_BOTH)){
+        // The optimal cost is not known for all tasks
+        int cost = C.optimal_cost;
+        if (cost < 0)
+            cost = optimalPlanCost(&C.fdr);
+        assert(optimalPlanCost(&fdr) == cost);
+        pddlFDRFree(&fdr);
+    }
+    pddlMutexPairsFree(&fdr_mutex);
+}

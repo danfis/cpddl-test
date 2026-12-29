@@ -45,6 +45,8 @@ tasks = [
     "ipc-2014/seq-opt/transport/p01",
     "ipc-2023/num/counters/pfile1",
     "ipc-2023/num/delivery/pfile1",
+    "various/disamb/p01",
+    "various/disamb/p02",
 ]
 
 # Additional task suites selectable with -S <name>.
@@ -2729,6 +2731,15 @@ translate-lmg-fd = ["translate", "--lmg", "fd", "stdout"]
 translate-lmg-none = ["translate", "--lmg", "none", "stdout"]
 translate-lendo = ["translate", "--lendo", "stdout"]
 translate-mg-h2 = ["translate", "--mg", "h2", "stdout"]
+translate-disamb-pre = ["translate", "--fdr-disamb", "pre", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-res = ["translate", "--fdr-disamb", "res", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-both = ["translate", "--fdr-disamb", "both", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-only-goal = ["translate", "--fdr-disamb", "only-goal", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-both-fdr-h2fwbw = ["translate", "--fdr-disamb", "both", "--fdr-h2fwbw", "stdout"]
+translate-disamb-both-tnf = ["translate", "--fdr-disamb", "both", "--tp-hm", "h2fwbw", "--fdr-tnf", "f", "stdout"]
+translate-disamb-both-no-prune = ["translate", "--fdr-disamb", "both", "stdout"]
+translate-disamb-both-minimal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "minimal", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-both-ac-minimal-goal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "ac+minimal-goal", "--tp-hm", "h2fwbw", "stdout"]
 
 # --- lmg ---
 lmg = ["lmg", "stdout"]
@@ -2783,6 +2794,10 @@ gplan-tlazy-ff-reopen = ["gplan", "tlazy", "ff", "stdout", "--greedy-reopen-clos
 gplan-tgbfs-ff-reopen = ["gplan", "tgbfs", "ff", "stdout", "--greedy-reopen-closed"]
 gplan-gbfs-ff-succ-gen-tree-order = ["gplan", "gbfs", "ff", "stdout", "--succ-gen-tree-order"]
 gplan-astar-lmc = ["gplan", "astar", "lmc", "stdout"]
+gplan-disamb-both = ["gplan", "astar", "lmc", "stdout", "--fdr-disamb", "both"]
+gplan-disamb-only-goal = ["gplan", "astar", "lmc", "stdout", "--fdr-disamb", "only-goal"]
+gplan-h2 = ["gplan", "astar", "lmc", "stdout", "--tp-hm", "h2fwbw"]
+gplan-fdr-h2fwbw = ["gplan", "astar", "lmc", "stdout", "--fdr-h2fwbw"]
 gplan-tastar-lmc = ["gplan", "tastar", "lmc", "stdout"]
 gplan-twastar-ff = ["gplan", "twastar", "ff", "stdout", "--h-weight", "2"]
 gplan-astar-lmc-succ-gen-tree-order = ["gplan", "astar", "lmc", "stdout", "--succ-gen-tree-order"]
@@ -2854,6 +2869,8 @@ translate-lendo           = ["CPOPTIMIZER"]
 mutex-group-cover-number-h2 = ["LP"]
 translate-ground-sql      = ["SQLITE"]
 lplan-astar-homo-lmc      = ["CPOPTIMIZER"]
+translate-disamb-both-minimal = ["CADICAL"]
+translate-disamb-both-ac-minimal-goal = ["CADICAL"]
 gplan-astar-flow          = ["CPLEX"]
 gplan-astar-pot-AI        = ["CPLEX"]
 gplan-astar-pot-I         = ["CPLEX"]
@@ -2918,6 +2935,11 @@ lplan-gbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tlazy-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tgbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
+# These tasks are only for tests of disambiguation and of unsolvable tasks
+"regex:^(?!translate-disamb-|gplan-disamb-|gplan-h2$|gplan-fdr-h2fwbw$)" = [
+    "various/disamb/p01",
+    "various/disamb/p02",
+]
 "regex:^translate.*$" = [
     "ipc-2023/num/counters/pfile1",
     "ipc-2023/num/delivery/pfile1",
@@ -3060,6 +3082,27 @@ with open(out, 'a') as f:
                 print(res, file = f)
 """
 
+# Writes the cost of the plan, or that the problem is unsolvable, and whether
+# the search was started
+plan-cost-or-unsolvable = """
+cost = None
+with open(out, 'r') as f:
+    for line in f:
+        if 'Cost:' in line:
+            cost = line.strip()
+            break
+with open(log, 'r') as f:
+    lines = [l.strip() for l in f]
+with open(out, 'w') as f:
+    if cost is not None:
+        print(cost, file = f)
+    for line in lines:
+        if line.endswith('GPLAN: Problem is unsolvable.'):
+            print('Problem is unsolvable.', file = f)
+    started = any('GPLAN: A*: ' in line for line in lines)
+    print('Search started: ' + ('yes' if started else 'no'), file = f)
+"""
+
 merge-into-out = """
 with open(out, 'a') as f:
     for key in sorted(outputs.keys()):
@@ -3118,6 +3161,10 @@ gplan-tlazy-ff-reopen = "script:plan-out-reduce-to-plan-found"
 gplan-tgbfs-ff-reopen = "script:plan-out-reduce-to-plan-found"
 gplan-gbfs-ff-succ-gen-tree-order = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc = "script:plan-out-reduce-to-plan-cost"
+gplan-disamb-both = "script:plan-cost-or-unsolvable"
+gplan-disamb-only-goal = "script:plan-cost-or-unsolvable"
+gplan-h2 = "script:plan-cost-or-unsolvable"
+gplan-fdr-h2fwbw = "script:plan-cost-or-unsolvable"
 gplan-tastar-lmc = "script:plan-out-reduce-to-plan-cost"
 gplan-twastar-ff = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc-succ-gen-tree-order = "script:plan-out-reduce-to-plan-cost"

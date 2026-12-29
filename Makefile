@@ -56,6 +56,7 @@ TESTS += irrelevance
 TESTS += invertible
 TESTS += prune_strips
 TESTS += fdr
+TESTS += fdr_op
 TESTS += fdr_app_op
 TESTS += hff
 TESTS += hm_heur

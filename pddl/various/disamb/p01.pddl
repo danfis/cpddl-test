@@ -1,0 +1,7 @@
+; Solvable task with the dead operator (both)
+(define (problem disamb-p01)
+(:domain disamb)
+(:init (at left) (connected left middle) (connected middle left)
+    (connected middle right) (connected right middle))
+(:goal (and (done-red) (done-blue)))
+)
