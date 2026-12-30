@@ -679,3 +679,85 @@ TEST(hm_h3, hm_h2_fw)
     pddlISetFree(&unreachable_fact);
     pddlISetFree(&unreachable_op);
 }
+
+/*
+ * When the time limit is reached, h^2 (forward, and forward/backward) and h^3
+ * return success with .timed_out set to true, and they do not report anything
+ * new.
+ */
+TEST_ONCE(hm_timeout)
+{
+    pddl_strips_t strips;
+    pddlStripsInit(&strips);
+    for (int i = 0; i < 3; ++i){
+        pddl_fact_t fact;
+        pddlFactInit(&fact);
+        fact.name = (char *[]){ "f0", "f1", "f2" }[i];
+        int id = pddlFactsAdd(&strips.fact, &fact);
+        assert(id == i);
+    }
+    pddlISetAdd(&strips.init, 0);
+    pddlISetAdd(&strips.goal, 1);
+
+    // h^2 checks the time limit on every 1000th operator
+    for (int i = 0; i < 1000; ++i){
+        pddl_strips_op_t op;
+        pddlStripsOpInit(&op);
+        op.name = PDDL_STRDUP("op");
+        pddlISetAdd(&op.pre, 0);
+        pddlISetAdd(&op.add_eff, 1);
+        pddlISetAdd(&op.del_eff, 0);
+        pddlStripsOpsAdd(&strips.op, &op);
+        pddlStripsOpFree(&op);
+    }
+
+    static const struct {
+        int m;
+        pddl_hm_mutex_dir_t dir;
+    } variants[] = {
+        { 2, PDDL_HM_MUTEX_DIR_FW },
+        { 2, PDDL_HM_MUTEX_DIR_FW_BW },
+        { 3, PDDL_HM_MUTEX_DIR_FW },
+    };
+    for (int i = 0; i < 3; ++i){
+        pddl_mutex_pairs_t mutex;
+        pddlMutexPairsInitStrips(&mutex, &strips);
+        PDDL_ISET(unreachable_fact);
+        PDDL_ISET(unreachable_op);
+
+        pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+        cfg.m = variants[i].m;
+        cfg.dir = variants[i].dir;
+        cfg.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
+        cfg.strips = &strips;
+        cfg.mutex_pairs = &mutex;
+        cfg.time_limit = 1E-9;
+
+        pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+        res.mutex_pairs = &mutex;
+        res.unreachable_facts = &unreachable_fact;
+        res.unreachable_ops = &unreachable_op;
+
+        int ret = pddlHm(&cfg, &res, &C.err);
+        assert(ret == 0);
+        assert(res.timed_out);
+        assert(!res.found_new);
+        assert(mutex.num_mutex_pairs == 0);
+        assert(pddlISetSize(&unreachable_fact) == 0);
+        assert(pddlISetSize(&unreachable_op) == 0);
+
+        // Without the time limit, the fact 2 is found unreachable
+        cfg.time_limit = -1.;
+        ret = pddlHm(&cfg, &res, &C.err);
+        assert(ret == 0);
+        assert(!res.timed_out);
+        // h^3 does not set .found_new
+        assert(res.found_new || cfg.m == 3);
+        assert(pddlISetIn(2, &unreachable_fact));
+
+        pddlMutexPairsFree(&mutex);
+        pddlISetFree(&unreachable_fact);
+        pddlISetFree(&unreachable_op);
+    }
+    pddlStripsFree(&strips);
+}
