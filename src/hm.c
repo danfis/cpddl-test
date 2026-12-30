@@ -675,6 +675,45 @@ TEST(hm_h2_fwbw_fixpoint, hm_h2_fwbw)
     pddlISetFree(&unreachable_op);
 }
 
+/** Sets facts given by their global IDs. The array is terminated by -1. */
+static void exPartState(pddl_fdr_part_state_t *ps,
+                        const pddl_fdr_vars_t *vars,
+                        const int *facts)
+{
+    for (int i = 0; facts[i] >= 0; ++i){
+        const pddl_fdr_val_t *val = vars->global_id_to_val[facts[i]];
+        pddlFDRPartStateSet(ps, val->var_id, val->val_id);
+    }
+}
+
+/** Initializes a task without operators, and with var_size variables having
+ *  three values each. */
+static void exFDRInit(pddl_fdr_t *fdr,
+                      int var_size,
+                      const int *init,
+                      const int *goal)
+{
+    memset(fdr, 0, sizeof(*fdr));
+    for (int var = 0; var < var_size; ++var)
+        pddlFDRVarsAdd(&fdr->var, 3);
+    fdr->init = PDDL_ZALLOC_ARR(int, var_size);
+    for (int var = 0; var < var_size; ++var)
+        fdr->init[var] = fdr->var.global_id_to_val[init[var]]->val_id;
+    pddlFDRPartStateInit(&fdr->goal);
+    exPartState(&fdr->goal, &fdr->var, goal);
+    pddlFDROpsInit(&fdr->op);
+}
+
+static void exFDRAddOp(pddl_fdr_t *fdr, const int *pre, const int *eff)
+{
+    pddl_fdr_op_t *op = pddlFDROpNewEmpty();
+    op->name = PDDL_STRDUP("op");
+    op->cost = 1;
+    exPartState(&op->pre, &fdr->var, pre);
+    exPartState(&op->eff, &fdr->var, eff);
+    pddlFDROpsAddSteal(&fdr->op, op);
+}
+
 /*
  * An operator is found unreachable only if h^2 fw/bw ends when neither
  * direction finds anything new.
@@ -686,36 +725,11 @@ TEST(hm_h2_fwbw_fixpoint, hm_h2_fwbw)
 TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
 {
     pddl_fdr_t fdr;
-    memset(&fdr, 0, sizeof(fdr));
-    pddlFDRVarsAdd(&fdr.var, 3);
-    pddlFDRVarsAdd(&fdr.var, 3);
-    fdr.init = PDDL_ZALLOC_ARR(int, 2);
-    pddlFDRPartStateInit(&fdr.goal);
-    pddlFDRPartStateSet(&fdr.goal, 0, 2);
-
-    // Values of the two variables, -1 means that the variable is not set
-    static const struct {
-        int pre[2];
-        int eff[2];
-    } ops[] = {
-        { { -1, 1 }, { 2, 2 } }, // {4} -> {2, 5}
-        { { -1, 1 }, { -1, 2 } }, // {4} -> {5}
-        { { 1, 0 }, { -1, 1 } }, // {1, 3} -> {4}
-        { { -1, -1 }, { 1, -1 } }, // {} -> {1}
-    };
-    pddlFDROpsInit(&fdr.op);
-    for (int op_id = 0; op_id < 4; ++op_id){
-        pddl_fdr_op_t *op = pddlFDROpNewEmpty();
-        op->name = PDDL_STRDUP("op");
-        op->cost = 1;
-        for (int var = 0; var < 2; ++var){
-            if (ops[op_id].pre[var] >= 0)
-                pddlFDRPartStateSet(&op->pre, var, ops[op_id].pre[var]);
-            if (ops[op_id].eff[var] >= 0)
-                pddlFDRPartStateSet(&op->eff, var, ops[op_id].eff[var]);
-        }
-        pddlFDROpsAddSteal(&fdr.op, op);
-    }
+    exFDRInit(&fdr, 2, (int[]){ 0, 3 }, (int[]){ 2, -1 });
+    exFDRAddOp(&fdr, (int[]){ 4, -1 }, (int[]){ 2, 5, -1 });
+    exFDRAddOp(&fdr, (int[]){ 4, -1 }, (int[]){ 5, -1 });
+    exFDRAddOp(&fdr, (int[]){ 1, 3, -1 }, (int[]){ 4, -1 });
+    exFDRAddOp(&fdr, (int[]){ -1 }, (int[]){ 1, -1 });
 
     // Facts and operators have the same IDs as in the FDR task
     pddl_mg_strips_t mg_strips;
@@ -757,6 +771,50 @@ TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
         pddlISetFree(&unreachable_op);
     }
 
+    pddlMGStripsFree(&mg_strips);
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * Mutexes found by h^2 fw/bw are used for e-deletes of forward operators also
+ * without disambiguation.
+ *
+ * The variables are {0, 1, 2}, {3, 4, 5}, and {6, 7, 8}, the initial state is
+ * {2, 3, 6}, and the goal is {0, 5, 8}. The backward direction finds that 3 and
+ * 8 are mutex: 5 can be achieved only together with 2, but then 0 cannot be
+ * achieved without 6. So, the operator {2, 6} -> {0, 8} e-deletes 3. It is the
+ * only operator that adds 0, therefore 0 and 3 are mutex.
+ */
+TEST_ONCE(hm_h2_fwbw_no_disamb_ex)
+{
+    pddl_fdr_t fdr;
+    exFDRInit(&fdr, 3, (int[]){ 2, 3, 6 }, (int[]){ 0, 5, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, 6, -1 }, (int[]){ 0, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ -1 }, (int[]){ 2, 5, -1 });
+
+    // Facts have the same IDs as in the FDR task
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, &fdr);
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &mg_strips.strips);
+    pddlMutexPairsAddMGroups(&mutex, &mg_strips.mg);
+
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg.m = 2;
+    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    cfg.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
+    cfg.strips = &mg_strips.strips;
+    cfg.mutex_pairs = &mutex;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.mutex_pairs = &mutex;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+    assert(pddlMutexPairsIsMutex(&mutex, 3, 8));
+    assert(pddlMutexPairsIsMutex(&mutex, 0, 3));
+
+    pddlMutexPairsFree(&mutex);
     pddlMGStripsFree(&mg_strips);
     pddlFDRFree(&fdr);
 }
