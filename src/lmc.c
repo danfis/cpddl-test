@@ -17,7 +17,8 @@ TEST(lmc, fdr)
     assert(ret == 0);
 
     pddl_lm_cut_t lmc;
-    pddlLMCutInit(&lmc, &C.fdr, 0, 0);
+    ret = pddlLMCutInitFDR(&lmc, &C.fdr, 0, 0, NULL, &C.err);
+    assert(ret == 0);
     int cost = plan.cost;
     for (int i = 0; i < plan.state_size; ++i){
         int c = pddlLMCut(&lmc, plan.state[i], &C.fdr.var, NULL, NULL);

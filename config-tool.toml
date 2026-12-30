@@ -2796,6 +2796,16 @@ gplan-gbfs-ff-succ-gen-tree-order = ["gplan", "gbfs", "ff", "stdout", "--succ-ge
 gplan-astar-lmc = ["gplan", "astar", "lmc", "stdout"]
 gplan-disamb-both = ["gplan", "astar", "lmc", "stdout", "--fdr-disamb", "both"]
 gplan-disamb-only-goal = ["gplan", "astar", "lmc", "stdout", "--fdr-disamb", "only-goal"]
+gplan-heur-disamb-lmc = ["gplan", "astar", "lmc", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
+gplan-heur-disamb-hmax = ["gplan", "astar", "hmax", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
+gplan-heur-disamb-hadd = ["gplan", "gbfs", "hadd", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
+gplan-heur-disamb-ff = ["gplan", "gbfs", "ff", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
+gplan-heur-disamb-pre = ["gplan", "astar", "lmc", "stdout", "--heur-disamb", "--fdr-disamb", "pre"]
+gplan-heur-disamb-res = ["gplan", "astar", "lmc", "stdout", "--heur-disamb", "--fdr-disamb", "res"]
+gplan-heur-disamb-only-goal = ["gplan", "astar", "lmc", "stdout", "--heur-disamb", "--fdr-disamb", "only-goal"]
+gplan-heur-disamb-tb = ["gplan", "gbfs", "goal-count", "stdout", "--tb-heur", "ff", "--heur-disamb", "--fdr-disamb", "both"]
+gplan-heur-disamb-err-no-fdr-disamb = ["gplan", "astar", "lmc", "stdout", "--heur-disamb"]
+gplan-heur-disamb-err-no-heur = ["gplan", "astar", "blind", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
 gplan-h2 = ["gplan", "astar", "lmc", "stdout", "--tp-hm", "h2fwbw"]
 gplan-fdr-h2fwbw = ["gplan", "astar", "lmc", "stdout", "--fdr-h2fwbw"]
 gplan-tastar-lmc = ["gplan", "tastar", "lmc", "stdout"]
@@ -2859,6 +2869,13 @@ symb-astar-bw-bwG-gsl-blind = ["symb-astar", "none", "bw-G", "stdout", "--bw-goa
 symb-astar-fwbw-bwG-gsl-none = ["symb-astar", "blind", "bw-G", "stdout", "--bw-goal-splitting-time-limit", "0.000001", "--bw-goal-splitting-fallback", "none"]
 symb-gbfs-bw-bwG-bwic = ["symb-gbfs", "none", "bw-G,bw-ic", "stdout"]
 
+
+# Tests that must fail with an error. The exit code must not be zero, and the
+# standard error output must contain the given text.
+# test name -> text
+[expected-errors]
+gplan-heur-disamb-err-no-fdr-disamb = "--heur-disamb requires --fdr-disamb"
+gplan-heur-disamb-err-no-heur = "--heur-disamb requires at least one of the heuristics"
 
 # Requirements: map test name -> list of PDDL_{NAME} features that must be
 # present in pddl/config.h for the test to be run.
@@ -2936,7 +2953,7 @@ lplan-tlazy-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tgbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
 # These tasks are only for tests of disambiguation and of unsolvable tasks
-"regex:^(?!translate-disamb-|gplan-disamb-|gplan-h2$|gplan-fdr-h2fwbw$)" = [
+"regex:^(?!translate-disamb-|gplan-disamb-|gplan-heur-disamb-|gplan-h2$|gplan-fdr-h2fwbw$)" = [
     "various/disamb/p01",
     "various/disamb/p02",
 ]
@@ -3103,6 +3120,31 @@ with open(out, 'w') as f:
     print('Search started: ' + ('yes' if started else 'no'), file = f)
 """
 
+# Writes the cost of the plan found by A*, or only that a plan was found by other
+# algorithms, or that the problem is unsolvable. It fails if a search was started
+# and no heuristic used disambiguations.
+plan-heur-disamb = """
+cost = None
+with open(out, 'r') as f:
+    for line in f:
+        if 'Cost:' in line:
+            cost = line.strip()
+            break
+with open(log, 'r') as f:
+    lines = [l.strip() for l in f]
+unsolvable = any(l.endswith('GPLAN: Problem is unsolvable.') for l in lines)
+used = any('Heuristic: ' in l and '(with disambiguations)' in l for l in lines)
+if not unsolvable and not used:
+    raise Exception('disambiguations are not used by any heuristic')
+with open(out, 'w') as f:
+    if unsolvable:
+        print('Problem is unsolvable.', file = f)
+    elif cost is not None and any('GPLAN: A*: ' in l for l in lines):
+        print(cost, file = f)
+    elif cost is not None:
+        print('Plan found.', file = f)
+"""
+
 merge-into-out = """
 with open(out, 'a') as f:
     for key in sorted(outputs.keys()):
@@ -3163,6 +3205,14 @@ gplan-gbfs-ff-succ-gen-tree-order = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc = "script:plan-out-reduce-to-plan-cost"
 gplan-disamb-both = "script:plan-cost-or-unsolvable"
 gplan-disamb-only-goal = "script:plan-cost-or-unsolvable"
+gplan-heur-disamb-lmc = "script:plan-heur-disamb"
+gplan-heur-disamb-hmax = "script:plan-heur-disamb"
+gplan-heur-disamb-hadd = "script:plan-heur-disamb"
+gplan-heur-disamb-ff = "script:plan-heur-disamb"
+gplan-heur-disamb-pre = "script:plan-heur-disamb"
+gplan-heur-disamb-res = "script:plan-heur-disamb"
+gplan-heur-disamb-only-goal = "script:plan-heur-disamb"
+gplan-heur-disamb-tb = "script:plan-heur-disamb"
 gplan-h2 = "script:plan-cost-or-unsolvable"
 gplan-fdr-h2fwbw = "script:plan-cost-or-unsolvable"
 gplan-tastar-lmc = "script:plan-out-reduce-to-plan-cost"

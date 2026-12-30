@@ -777,9 +777,9 @@ TEST_TEAR_DOWN(strips_conj)
 static void testStripsConjHMax(const pddl_strips_conj_t *stripsc)
 {
     pddl_hmax_t hmax, hmaxc;
-    int ret = pddlHMaxInitStrips(&hmax, &C.strips, &C.err);
+    int ret = pddlHMaxInitStrips(&hmax, &C.strips, NULL, &C.err);
     assert(ret == 0);
-    ret = pddlHMaxInitStrips(&hmaxc, &stripsc->strips, &C.err);
+    ret = pddlHMaxInitStrips(&hmaxc, &stripsc->strips, NULL, &C.err);
     assert(ret == 0);
     int h = pddlHMaxStrips(&hmax, &C.strips.init);
     int hc = pddlHMaxStrips(&hmaxc, &stripsc->strips.init);
@@ -877,9 +877,9 @@ TEST(strips_conj_hadd, strips_conj)
         return;
 
     pddl_hadd_t hadd, haddc;
-    int ret = pddlHAddInitStrips(&hadd, &C.strips, &C.err);
+    int ret = pddlHAddInitStrips(&hadd, &C.strips, NULL, &C.err);
     assert(ret == 0);
-    ret = pddlHAddInitStrips(&haddc, &stripsc.strips, &C.err);
+    ret = pddlHAddInitStrips(&haddc, &stripsc.strips, NULL, &C.err);
     assert(ret == 0);
     int h = pddlHAddStrips(&hadd, &C.strips.init);
     int hc = pddlHAddStrips(&haddc, &stripsc.strips.init);

@@ -93,7 +93,7 @@ static void checkOpPot(const pddl_hpot_config_t *cfg)
     pddlHeurOpPotFree(&op_pot2);
 
     // An ordinary heuristic
-    pddl_heur_t *hff = pddlHeurHFF(cfg->fdr, &C.err);
+    pddl_heur_t *hff = pddlHeurHFF(cfg->fdr, NULL, &C.err);
     assert(hff != NULL);
     assert(!pddlHeurIsOpPot(hff));
     pddl_heur_op_pot_t op_pot3;

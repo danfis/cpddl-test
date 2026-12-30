@@ -1,5 +1,6 @@
 #include "test.h"
 #include "context.h"
+#include "disamb_common.h"
 #include <assert.h>
 #include <string.h>
 
@@ -10,54 +11,6 @@ static const pddl_disamb_task_ops_t ops_all[] = {
     PDDL_DISAMB_TASK_OPS_BOTH,
 };
 #define OPS_ALL_SIZE 3
-
-/** Adds the set of facts given as a string of single-digit numbers. */
-static void exSet(pddl_iset_t *set, const char *facts)
-{
-    for (const char *c = facts; *c != 0x0; ++c)
-        pddlISetAdd(set, *c - '0');
-}
-
-/** Sets facts given in the format of exSet() by their global IDs */
-static void exPartState(pddl_fdr_part_state_t *ps,
-                        const pddl_fdr_vars_t *vars,
-                        const char *facts)
-{
-    PDDL_ISET(set);
-    exSet(&set, facts);
-    PDDL_ISET_FOR_EACH(&set, fact){
-        const pddl_fdr_val_t *val = vars->global_id_to_val[fact];
-        pddlFDRPartStateSet(ps, val->var_id, val->val_id);
-    }
-    pddlISetFree(&set);
-}
-
-/** Initializes a task without operators. var_sizes is a string of digits with
- *  sizes of variables. */
-static void exFDRInit(pddl_fdr_t *fdr, const char *var_sizes, const char *goal)
-{
-    memset(fdr, 0, sizeof(*fdr));
-    int var_size = strlen(var_sizes);
-    for (int var = 0; var < var_size; ++var)
-        pddlFDRVarsAdd(&fdr->var, var_sizes[var] - '0');
-    fdr->init = PDDL_ZALLOC_ARR(int, var_size);
-    pddlFDROpsInit(&fdr->op);
-    pddlFDRPartStateInit(&fdr->goal);
-    exPartState(&fdr->goal, &fdr->var, goal);
-}
-
-static pddl_fdr_op_t *exFDRAddOp(pddl_fdr_t *fdr,
-                                 const char *pre,
-                                 const char *eff)
-{
-    pddl_fdr_op_t *op = pddlFDROpNewEmpty();
-    op->name = PDDL_STRDUP("op");
-    op->cost = 1;
-    exPartState(&op->pre, &fdr->var, pre);
-    exPartState(&op->eff, &fdr->var, eff);
-    pddlFDROpsAddSteal(&fdr->op, op);
-    return op;
-}
 
 /** Initializes mutex pairs from the space-separated list of pairs */
 static void exMutex(pddl_mutex_pairs_t *mx, int fact_size, const char *desc)
@@ -1028,17 +981,6 @@ TEST_ONCE(disamb_task_apply_ex_dead)
     }
 }
 
-static void exAddCondEff(pddl_fdr_t *fdr,
-                         pddl_fdr_op_t *op,
-                         const char *pre,
-                         const char *eff)
-{
-    pddl_fdr_op_cond_eff_t *ce = pddlFDROpAddEmptyCondEff(op);
-    exPartState(&ce->pre, &fdr->var, pre);
-    exPartState(&ce->eff, &fdr->var, eff);
-    fdr->has_cond_eff = pddl_true;
-}
-
 /*
  * The flag .has_cond_eff is updated if the last conditional effect is
  * normalized away, and if the last operator with conditional effects is
@@ -1135,36 +1077,6 @@ TEST(disamb_task_apply_plan, disamb_task_root)
     pddlPlanFileFDRFree(&plan);
 }
 
-/** Returns the cost of an optimal plan, or -1 if the task is unsolvable */
-static int optimalPlanCost(const pddl_fdr_t *fdr)
-{
-    pddl_heur_t *heur = pddlHeurLMCut(fdr, &C.err);
-    pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
-    cfg.fdr.task = fdr;
-    cfg.fdr.heur = heur;
-    cfg.alg = PDDL_SEARCH_ASTAR;
-    pddl_search_t *search = pddlSearchNew(&cfg, &C.err);
-    int st = pddlSearchInitStep(search, &C.err);
-    while (st == PDDL_SEARCH_CONT)
-        st = pddlSearchStep(search, &C.err);
-
-    int cost = -1;
-    if (st == PDDL_SEARCH_FOUND){
-        pddl_plan_op_ids_t plan;
-        pddlPlanOpIDsInit(&plan);
-        int ret = pddlSearchExtractPlanOpIDs(search, &plan, &C.err);
-        assert(ret == 0);
-        assert(pddlNumIsPlainInt(&plan.cost) && plan.cost.delta == 0);
-        cost = plan.cost.val.i;
-        pddlPlanOpIDsFree(&plan);
-    }else{
-        assert(st == PDDL_SEARCH_EXHAUSTED);
-    }
-    pddlSearchDel(search);
-    pddlHeurDel(heur);
-    return cost;
-}
-
 /*
  * The optimal cost does not change if disambiguations are applied to the task.
  * Uses only the strongest disambiguation to keep the test fast.
@@ -1178,9 +1090,120 @@ TEST(disamb_task_apply_search, search_astar_lmc)
         // The optimal cost is not known for all tasks
         int cost = C.optimal_cost;
         if (cost < 0)
-            cost = optimalPlanCost(&C.fdr);
-        assert(optimalPlanCost(&fdr) == cost);
+            cost = optimalPlanCost(&C.fdr, pddlHeurLMCut(&C.fdr, NULL, &C.err));
+        pddl_heur_t *heur = pddlHeurLMCut(&fdr, NULL, &C.err);
+        assert(optimalPlanCost(&fdr, heur) == cost);
         pddlFDRFree(&fdr);
     }
     pddlMutexPairsFree(&fdr_mutex);
+}
+
+/** Log of callbacks in tests of pddlDisambTaskExtendRelaxedTask() */
+struct ext_log {
+    char buf[512];
+    int size;
+};
+
+static void extLog(struct ext_log *log, const char *name, const pddl_iset_t *s)
+{
+    log->size += snprintf(log->buf + log->size, sizeof(log->buf) - log->size,
+                          "%s", name);
+    PDDL_ISET_FOR_EACH(s, fact){
+        log->size += snprintf(log->buf + log->size,
+                              sizeof(log->buf) - log->size, " %d", fact);
+    }
+    log->size += snprintf(log->buf + log->size, sizeof(log->buf) - log->size,
+                          "\n");
+    assert(log->size < (int)sizeof(log->buf));
+}
+
+static void extAddDisambFacts(const pddl_iset_t *facts, void *ud)
+{
+    extLog(ud, "facts:", facts);
+}
+
+static void extExtendOpPre(int op_id, const pddl_iset_t *extend_with, void *ud)
+{
+    char name[32];
+    snprintf(name, sizeof(name), "op %d:", op_id);
+    extLog(ud, name, extend_with);
+}
+
+static void extExtendGoal(const pddl_iset_t *extend_with, void *ud)
+{
+    extLog(ud, "goal:", extend_with);
+}
+
+static void extAddAuxOp(int pre_fact, int eff_fact, void *ud)
+{
+    char name[32];
+    snprintf(name, sizeof(name), "aux: %d -> %d", pre_fact, eff_fact);
+    PDDL_ISET(empty);
+    extLog(ud, name, &empty);
+}
+
+static void exCheckExtend(const pddl_disamb_task_t *dt,
+                          int disamb_fact_offset,
+                          const char *expected)
+{
+    struct ext_log log;
+    memset(&log, 0, sizeof(log));
+    pddlDisambTaskExtendRelaxedTask(dt, disamb_fact_offset, extAddDisambFacts,
+                                    extExtendOpPre, extExtendGoal, extAddAuxOp,
+                                    &log);
+    assert(strcmp(log.buf, expected) == 0);
+}
+
+/*
+ * The order of the callbacks and their arguments. Nothing is reported for
+ * operators and the goal if there is nothing to add, or if they are dead.
+ */
+TEST_ONCE(disamb_task_extend_relaxed_task)
+{
+    pddl_fdr_t fdr;
+    exFDRInit(&fdr, "323", "4");
+    for (int i = 0; i < 5; ++i)
+        exFDRAddOp(&fdr, "0", "1");
+
+    pddl_disamb_task_t dt;
+    exDisambInit(&dt, &fdr, "12 567", (struct dt_cond){ pddl_false, "1", "1" },
+                 (struct dt_cond[]){ { pddl_false, "", "0" },
+                                     DT_NONE,
+                                     { pddl_false, "35", "01" },
+                                     DT_DEAD,
+                                     { pddl_false, "7", "" } });
+    exCheckExtend(&dt, 8,
+                  "facts: 8 9\n"
+                  "op 0: 8\n"
+                  "op 2: 3 5 8 9\n"
+                  "op 4: 7\n"
+                  "goal: 1 9\n"
+                  "aux: 1 -> 8\n"
+                  "aux: 2 -> 8\n"
+                  "aux: 5 -> 9\n"
+                  "aux: 6 -> 9\n"
+                  "aux: 7 -> 9\n");
+    // The offset does not have to be the number of facts of the task
+    exCheckExtend(&dt, 100,
+                  "facts: 100 101\n"
+                  "op 0: 100\n"
+                  "op 2: 3 5 100 101\n"
+                  "op 4: 7\n"
+                  "goal: 1 101\n"
+                  "aux: 1 -> 100\n"
+                  "aux: 2 -> 100\n"
+                  "aux: 5 -> 101\n"
+                  "aux: 6 -> 101\n"
+                  "aux: 7 -> 101\n");
+    pddlDisambTaskFree(&dt);
+
+    // Nothing to add
+    struct dt_cond op[] = { DT_NONE, DT_NONE, DT_NONE, DT_NONE, DT_DEAD };
+    exDisambInit(&dt, &fdr, "", DT_NONE, op);
+    exCheckExtend(&dt, 8, "facts:\n");
+    pddlDisambTaskFree(&dt);
+    exDisambInit(&dt, &fdr, "", DT_DEAD, op);
+    exCheckExtend(&dt, 8, "facts:\n");
+    pddlDisambTaskFree(&dt);
+    pddlFDRFree(&fdr);
 }

@@ -6,7 +6,7 @@ TEST(hff_strips, fdr)
 {
     PDDL_IVEC(plan);
     pddl_hff_t hff;
-    int ret = pddlHFFInitStrips(&hff, &C.strips, &C.err);
+    int ret = pddlHFFInitStrips(&hff, &C.strips, NULL, &C.err);
     assert(ret == 0);
     int heur = pddlHFFStripsPlan(&hff, &C.strips.init, &plan);
     fprintf(stdout, "heur-ff: %d\n", heur);
@@ -18,14 +18,14 @@ TEST(hff_strips, fdr)
     pddlIVecFree(&plan);
 
     pddl_hmax_t hmax;
-    ret = pddlHMaxInit(&hmax, &C.fdr, &C.err);
+    ret = pddlHMaxInitFDR(&hmax, &C.fdr, NULL, &C.err);
     assert(ret == 0);
     int heur_max = pddlHMax(&hmax, C.fdr.init, &C.fdr.var);
     fprintf(stdout, "heur-max: %d\n", heur_max);
     pddlHMaxFree(&hmax);
 
     pddl_hadd_t hadd;
-    ret = pddlHAddInit(&hadd, &C.fdr, &C.err);
+    ret = pddlHAddInitFDR(&hadd, &C.fdr, NULL, &C.err);
     assert(ret == 0);
     int heur_add = pddlHAdd(&hadd, C.fdr.init, &C.fdr.var);
     fprintf(stdout, "heur-add: %d\n", heur_add);
@@ -39,7 +39,7 @@ TEST(hff_fdr, fdr)
 {
     PDDL_IVEC(plan);
     pddl_hff_t hff;
-    int ret = pddlHFFInit(&hff, &C.fdr, &C.err);
+    int ret = pddlHFFInitFDR(&hff, &C.fdr, NULL, &C.err);
     assert(ret == 0);
     int heur = pddlHFFPlan(&hff, C.fdr.init, &C.fdr.var, &plan);
     fprintf(stdout, "heur-ff: %d\n", heur);
@@ -50,14 +50,14 @@ TEST(hff_fdr, fdr)
     pddlIVecFree(&plan);
 
     pddl_hmax_t hmax;
-    ret = pddlHMaxInit(&hmax, &C.fdr, &C.err);
+    ret = pddlHMaxInitFDR(&hmax, &C.fdr, NULL, &C.err);
     assert(ret == 0);
     int heur_max = pddlHMax(&hmax, C.fdr.init, &C.fdr.var);
     fprintf(stdout, "heur-max: %d\n", heur_max);
     pddlHMaxFree(&hmax);
 
     pddl_hadd_t hadd;
-    ret = pddlHAddInit(&hadd, &C.fdr, &C.err);
+    ret = pddlHAddInitFDR(&hadd, &C.fdr, NULL, &C.err);
     assert(ret == 0);
     int heur_add = pddlHAdd(&hadd, C.fdr.init, &C.fdr.var);
     fprintf(stdout, "heur-add: %d\n", heur_add);

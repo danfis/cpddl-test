@@ -184,8 +184,11 @@ def run_one(task, test_name, test_opts, cfg, tool_prefix, gen_golden=False,
             use_valgrind=False, full_leak_check=False,
             use_bwrap=False, bwrap_base_opts=(), use_gdb=False,
             dry_run=False, binary="../bin/pddl-tool",
-            post_processing_code=None):
-    """Run a single (task, test) combination. Returns (task, test_name, ok, msg)."""
+            post_processing_code=None, expected_error=None):
+    """Run a single (task, test) combination. Returns (task, test_name, ok, msg).
+
+    If expected_error is not None, the tool must fail with an error (but not be
+    killed by a signal), and its stderr must contain this text."""
     max_mem = cfg.get("max-mem", 8192)
     max_time = cfg.get("max-time", "5m")
     common_opts = cfg.get("common-options", [])
@@ -289,8 +292,16 @@ def run_one(task, test_name, test_opts, cfg, tool_prefix, gen_golden=False,
             fh.write(f"Process killed by {signame} ({signum})\n")
 
     # Check exit code
-    if result.returncode != 0:
-        failures.append(f"exit code {result.returncode}")
+    if expected_error is None:
+        if result.returncode != 0:
+            failures.append(f"exit code {result.returncode}")
+    else:
+        if result.returncode <= 0:
+            failures.append(f"exit code {result.returncode}"
+                            " (error expected)")
+        with open(err_tmp) as fh:
+            if expected_error not in fh.read():
+                failures.append("expected error not found in stderr")
 
     # Run post-processing on output files if the process exited successfully
     if result.returncode == 0 and post_processing_code:
@@ -314,7 +325,7 @@ def run_one(task, test_name, test_opts, cfg, tool_prefix, gen_golden=False,
         # GDB prints "No stack." when there is no crash; ignore that
         if err_content.replace("No stack.", "").strip():
             failures.append("non-empty stderr (gdb)")
-    elif os.path.getsize(err_tmp) > 0:
+    elif expected_error is None and os.path.getsize(err_tmp) > 0:
         failures.append("non-empty stderr")
 
     # Check stdout
@@ -469,6 +480,9 @@ def main():
         else:
             post_processing[test_name] = code_or_ref
 
+    # Tests that must fail with an error: test name -> text in stderr
+    expected_errors = cfg.get("expected-errors", {})
+
     # Apply regex filters
     if args.tasks:
         all_tasks = [t for t in all_tasks if matches_any(t, args.tasks)]
@@ -508,7 +522,7 @@ def main():
         return run_one(task, test_name, test_opts, cfg, tool_prefix,
                        args.gen_golden, use_valgrind, args.valgrind_full,
                        args.bwrap, bwrap_base_opts, args.gdb, args.dry_run,
-                       binary, post_code)
+                       binary, post_code, expected_errors.get(test_name))
 
     with ThreadPoolExecutor(max_workers=args.parallel) as executor:
         futures = {executor.submit(job, item): item for item in work}

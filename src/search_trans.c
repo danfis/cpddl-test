@@ -255,7 +255,8 @@ static void transOptimal(pddl_heur_t *heur,
  */
 TEST(search_trans_lazy_ff, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHFF(&C.fdr, &C.err), NULL);
+    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHFF(&C.fdr, NULL, &C.err),
+                NULL);
 }
 
 /*
@@ -263,7 +264,8 @@ TEST(search_trans_lazy_ff, search)
  */
 TEST(search_trans_lazy_add, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHAdd(&C.fdr, &C.err), NULL);
+    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHAdd(&C.fdr, NULL, &C.err),
+                NULL);
 }
 
 /*
@@ -272,8 +274,8 @@ TEST(search_trans_lazy_add, search)
  */
 TEST(search_trans_lazy_ff_tb_add, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHFF(&C.fdr, &C.err),
-                pddlHeurHAdd(&C.fdr, &C.err));
+    transGreedy(PDDL_SEARCH_TRANS_LAZY, pddlHeurHFF(&C.fdr, NULL, &C.err),
+                pddlHeurHAdd(&C.fdr, NULL, &C.err));
 }
 
 /**
@@ -288,7 +290,7 @@ static void transGreedyReopen(pddl_search_alg_t alg)
     cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
     assert(!cfg.greedy_reopen_closed_states);
-    cfg.fdr.heur = pddlHeurHFF(&C.fdr, &C.err);
+    cfg.fdr.heur = pddlHeurHFF(&C.fdr, NULL, &C.err);
     assert(cfg.fdr.heur != NULL);
     pddl_search_stat_t stat;
     int cost = runTrans(&cfg, &stat);
@@ -296,7 +298,7 @@ static void transGreedyReopen(pddl_search_alg_t alg)
     pddlHeurDel(cfg.fdr.heur);
 
     cfg.greedy_reopen_closed_states = pddl_true;
-    cfg.fdr.heur = pddlHeurHFF(&C.fdr, &C.err);
+    cfg.fdr.heur = pddlHeurHFF(&C.fdr, NULL, &C.err);
     assert(cfg.fdr.heur != NULL);
     pddl_search_stat_t stat_reopen;
     int cost_reopen = runTrans(&cfg, &stat_reopen);
@@ -397,7 +399,7 @@ static void transAnytimeGreedyHeur(pddl_search_alg_t alg,
  */
 static void transAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
 {
-    transAnytimeGreedyHeur(alg, reopen, pddlHeurHFF(&C.fdr, &C.err));
+    transAnytimeGreedyHeur(alg, reopen, pddlHeurHFF(&C.fdr, NULL, &C.err));
 }
 
 /*
@@ -425,7 +427,8 @@ TEST(search_anytime_trans_lazy_ff_reopen, search)
  */
 TEST(search_trans_gbfs_ff, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHFF(&C.fdr, &C.err), NULL);
+    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHFF(&C.fdr, NULL, &C.err),
+                NULL);
 }
 
 /*
@@ -433,7 +436,8 @@ TEST(search_trans_gbfs_ff, search)
  */
 TEST(search_trans_gbfs_add, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHAdd(&C.fdr, &C.err), NULL);
+    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHAdd(&C.fdr, NULL, &C.err),
+                NULL);
 }
 
 /*
@@ -442,8 +446,8 @@ TEST(search_trans_gbfs_add, search)
  */
 TEST(search_trans_gbfs_ff_tb_add, search)
 {
-    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHFF(&C.fdr, &C.err),
-                pddlHeurHAdd(&C.fdr, &C.err));
+    transGreedy(PDDL_SEARCH_TRANS_GBFS, pddlHeurHFF(&C.fdr, NULL, &C.err),
+                pddlHeurHAdd(&C.fdr, NULL, &C.err));
 }
 
 /*
@@ -492,7 +496,7 @@ TEST(search_trans_astar_blind, search)
 TEST(search_trans_astar_lmc, search)
 {
     pddl_search_stat_t stat;
-    transOptimal(pddlHeurLMCut(&C.fdr, &C.err), NULL, &stat);
+    transOptimal(pddlHeurLMCut(&C.fdr, NULL, &C.err), NULL, &stat);
 }
 
 /*
@@ -502,8 +506,8 @@ TEST(search_trans_astar_lmc, search)
 TEST(search_trans_astar_lmc_tb_ff, search)
 {
     pddl_search_stat_t stat;
-    transOptimal(pddlHeurLMCut(&C.fdr, &C.err),
-                 pddlHeurHFF(&C.fdr, &C.err), &stat);
+    transOptimal(pddlHeurLMCut(&C.fdr, NULL, &C.err),
+                 pddlHeurHFF(&C.fdr, NULL, &C.err), &stat);
 }
 
 /*
@@ -514,7 +518,7 @@ TEST(search_trans_astar_lmc_tb_ff, search)
 TEST(search_trans_wastar_ff, search)
 {
     transSuboptimal(PDDL_SEARCH_TRANS_WEIGHTED_ASTAR, 2,
-                    pddlHeurHFF(&C.fdr, &C.err), NULL);
+                    pddlHeurHFF(&C.fdr, NULL, &C.err), NULL);
 }
 
 /** Returns the operator-potential heuristic of FDR with goal-count
@@ -569,7 +573,7 @@ TEST(search_trans_gbfs_op_pot_gc_tb_ff, search)
     if (C.fdr.has_cond_eff)
         return;
     transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, opPotGC(&C.fdr, &C.err),
-                pddlHeurHFF(&C.fdr, &C.err));
+                pddlHeurHFF(&C.fdr, NULL, &C.err));
 }
 
 /*
@@ -582,7 +586,7 @@ TEST(search_trans_astar_op_pot_gc_tb_ff, search)
     if (C.fdr.has_cond_eff)
         return;
     transGreedy(PDDL_SEARCH_TRANS_ASTAR_OP_POT, opPotGC(&C.fdr, &C.err),
-                pddlHeurHFF(&C.fdr, &C.err));
+                pddlHeurHFF(&C.fdr, NULL, &C.err));
 }
 
 /*
@@ -594,7 +598,8 @@ TEST(search_trans_gbfs_op_pot_ff_tb_gc, search)
 {
     if (C.fdr.has_cond_eff)
         return;
-    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT, pddlHeurHFF(&C.fdr, &C.err),
+    transGreedy(PDDL_SEARCH_TRANS_GBFS_OP_POT,
+                pddlHeurHFF(&C.fdr, NULL, &C.err),
                 opPotGC(&C.fdr, &C.err));
 }
 
@@ -610,7 +615,7 @@ TEST(search_trans_astar_op_pot_lmc_tb_gc, search)
         return;
     pddl_search_stat_t stat;
     transOptimalAlg(PDDL_SEARCH_TRANS_ASTAR_OP_POT,
-                    pddlHeurLMCut(&C.fdr, &C.err),
+                    pddlHeurLMCut(&C.fdr, NULL, &C.err),
                     opPotGC(&C.fdr, &C.err), &stat);
 }
 
@@ -776,7 +781,7 @@ TEST_ONCE(search_op_pot_refused)
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr);
     pddl_heur_t *op_pot = opPotGC(&fdr, &err);
-    pddl_heur_t *ff = pddlHeurHFF(&fdr, &err);
+    pddl_heur_t *ff = pddlHeurHFF(&fdr, NULL, &err);
     assert(ff != NULL);
 
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;

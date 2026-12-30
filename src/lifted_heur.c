@@ -222,12 +222,12 @@ static void groundCmpInit(ground_cmp_t *cmp,
     cmp->max = max;
     int ret;
     if (max){
-        ret = pddlHMaxInitStrips(&cmp->hmax, strips, &C.err);
+        ret = pddlHMaxInitStrips(&cmp->hmax, strips, NULL, &C.err);
         assertOK(ret);
         ret = pddlLiftedHMaxInit(&cmp->lifted, pddl, &C.err);
         assertOK(ret);
     }else{
-        ret = pddlHAddInitStrips(&cmp->hadd, strips, &C.err);
+        ret = pddlHAddInitStrips(&cmp->hadd, strips, NULL, &C.err);
         assertOK(ret);
         ret = pddlLiftedHAddInit(&cmp->lifted, pddl, &C.err);
         assertOK(ret);

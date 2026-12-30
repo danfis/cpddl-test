@@ -190,7 +190,7 @@ TEST_ONCE(search_backend_fdr_contract)
     pddlErrInit(&err);
     pddl_fdr_t fdr;
     tinyTaskInit(&fdr);
-    pddl_heur_t *lmc = pddlHeurLMCut(&fdr, &err);
+    pddl_heur_t *lmc = pddlHeurLMCut(&fdr, NULL, &err);
     pddl_heur_t *gc = pddlHeurGoalCount(&fdr, NULL, &err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &fdr;

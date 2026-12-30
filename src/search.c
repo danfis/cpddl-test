@@ -123,37 +123,37 @@ TEST(search_blind, search)
 
 TEST(search_astar_hmax, search)
 {
-    _search(pddlHeurHMax(&C.fdr, &C.err), PDDL_SEARCH_ASTAR, 1);
+    _search(pddlHeurHMax(&C.fdr, NULL, &C.err), PDDL_SEARCH_ASTAR, 1);
 }
 
 TEST(search_astar_lmc, search)
 {
-    _search(pddlHeurLMCut(&C.fdr, &C.err), PDDL_SEARCH_ASTAR, 1);
+    _search(pddlHeurLMCut(&C.fdr, NULL, &C.err), PDDL_SEARCH_ASTAR, 1);
 }
 
 TEST(search_gbfs_ff, search)
 {
-    _search(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_GBFS, 1);
+    _search(pddlHeurHFF(&C.fdr, NULL, &C.err), PDDL_SEARCH_GBFS, 1);
 }
 
 TEST(search_lazy_ff, search)
 {
-    _search(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_LAZY, 1);
+    _search(pddlHeurHFF(&C.fdr, NULL, &C.err), PDDL_SEARCH_LAZY, 1);
 }
 
 TEST(search_gbfs_add, search)
 {
-    _search(pddlHeurHAdd(&C.fdr, &C.err), PDDL_SEARCH_GBFS, 1);
+    _search(pddlHeurHAdd(&C.fdr, NULL, &C.err), PDDL_SEARCH_GBFS, 1);
 }
 
 TEST(search_lazy_add, search)
 {
-    _search(pddlHeurHAdd(&C.fdr, &C.err), PDDL_SEARCH_LAZY, 1);
+    _search(pddlHeurHAdd(&C.fdr, NULL, &C.err), PDDL_SEARCH_LAZY, 1);
 }
 
 TEST(search_wastar_ff, search)
 {
-    _search(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_WEIGHTED_ASTAR, 2);
+    _search(pddlHeurHFF(&C.fdr, NULL, &C.err), PDDL_SEARCH_WEIGHTED_ASTAR, 2);
 }
 
 /*
@@ -162,7 +162,7 @@ TEST(search_wastar_ff, search)
  */
 TEST(search_astar_lmc_succ_gen_tree_order, search)
 {
-    _searchCfg(pddlHeurLMCut(&C.fdr, &C.err), PDDL_SEARCH_ASTAR, 1,
+    _searchCfg(pddlHeurLMCut(&C.fdr, NULL, &C.err), PDDL_SEARCH_ASTAR, 1,
                pddl_true);
 }
 
@@ -172,7 +172,8 @@ TEST(search_astar_lmc_succ_gen_tree_order, search)
  */
 TEST(search_gbfs_ff_succ_gen_tree_order, search)
 {
-    _searchCfg(pddlHeurHFF(&C.fdr, &C.err), PDDL_SEARCH_GBFS, 1, pddl_true);
+    _searchCfg(pddlHeurHFF(&C.fdr, NULL, &C.err), PDDL_SEARCH_GBFS, 1,
+               pddl_true);
 }
 
 /* Constructor of the main heuristic of one search. Heuristics may cache
@@ -187,14 +188,14 @@ static pddl_heur_t *heurNewBlind(void)
 
 static pddl_heur_t *heurNewLMCut(void)
 {
-    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
+    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, NULL, &C.err);
     assert(heur != NULL);
     return heur;
 }
 
 static pddl_heur_t *heurNewHFF(void)
 {
-    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
+    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, NULL, &C.err);
     assert(heur != NULL);
     return heur;
 }
@@ -560,7 +561,7 @@ TEST(search_trans_astar_saturated_cost, search)
  *  search_wastar_saturated_weight */
 static void wastarSaturatedWeight(pddl_search_alg_t alg)
 {
-    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
+    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, NULL, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
@@ -1042,7 +1043,7 @@ static void searchAnytimeGreedy(pddl_search_alg_t alg, pddl_bool_t reopen)
     if (C.optimal_cost < 0)
         return;
 
-    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, &C.err);
+    pddl_heur_t *heur = pddlHeurHFF(&C.fdr, NULL, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
@@ -1104,7 +1105,7 @@ static void anytimeAStarLMCut(pddl_search_alg_t alg)
     if (C.optimal_cost < 0)
         return;
 
-    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, &C.err);
+    pddl_heur_t *heur = pddlHeurLMCut(&C.fdr, NULL, &C.err);
     pddl_search_config_t cfg = PDDL_SEARCH_CONFIG_INIT;
     cfg.fdr.task = &C.fdr;
     cfg.alg = alg;
@@ -1151,19 +1152,19 @@ TEST(heur_admissible, search)
     assert(!pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
 
-    h = pddlHeurLMCut(&C.fdr, &C.err);
+    h = pddlHeurLMCut(&C.fdr, NULL, &C.err);
     assert(pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
 
-    h = pddlHeurHMax(&C.fdr, &C.err);
+    h = pddlHeurHMax(&C.fdr, NULL, &C.err);
     assert(pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
 
-    h = pddlHeurHAdd(&C.fdr, &C.err);
+    h = pddlHeurHAdd(&C.fdr, NULL, &C.err);
     assert(!pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
 
-    h = pddlHeurHFF(&C.fdr, &C.err);
+    h = pddlHeurHFF(&C.fdr, NULL, &C.err);
     assert(!pddlHeurIsAdmissible(h));
     pddlHeurDel(h);
 

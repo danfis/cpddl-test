@@ -64,6 +64,7 @@ TESTS += pot
 TESTS += heur_op_pot
 TESTS += hpot_fixed
 TESTS += lmc
+TESTS += heur_disamb
 TESTS += flow
 TESTS += clique
 TESTS += symbolic_search
