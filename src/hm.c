@@ -638,6 +638,106 @@ TEST(hm_h2_fwbw_task_fdr, hm_h2_fwbw)
     pddlISetFree(&unreachable_op);
 }
 
+/** Checks that the results of h^2 fw/bw do not contradict the known plan.
+ *  All states along the plan are alive. Therefore, they cannot contain mutex
+ *  pairs or unreachable facts, and operators of the plan cannot be
+ *  unreachable. */
+static void h2FwBwCheckPlan(pddl_hm_mutex_task_t task,
+                            const pddl_hm_mutex_config_t *cfg_in,
+                            const pddl_plan_file_strips_t *plan)
+{
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &C.strips);
+    PDDL_ISET(unreachable_fact);
+    PDDL_ISET(unreachable_op);
+
+    pddl_hm_mutex_config_t cfg = *cfg_in;
+    cfg.m = 2;
+    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    cfg.strips = &C.strips;
+    cfg.mgroups = &C.mg;
+    cfg.task = task;
+    cfg.mutex_pairs = &mutex;
+    // Results must be correct also when the time limit is reached
+    cfg.time_limit = 30.;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.mutex_pairs = &mutex;
+    res.unreachable_facts = &unreachable_fact;
+    res.unreachable_ops = &unreachable_op;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+
+    for (int si = 0; si < plan->state_size; ++si){
+        const pddl_iset_t *state = plan->state + si;
+        assert(pddlISetIsDisjoint(state, &unreachable_fact));
+        assert(!pddlMutexPairsIsMutexSet(&mutex, state));
+    }
+    PDDL_IVEC_FOR_EACH(&plan->op, op_id)
+        assert(!pddlISetIn(op_id, &unreachable_op));
+
+    pddlMutexPairsFree(&mutex);
+    pddlISetFree(&unreachable_fact);
+    pddlISetFree(&unreachable_op);
+}
+
+static void h2FwBwPlan(pddl_hm_mutex_task_t task)
+{
+    // Not every task has a known plan
+    if (C.plan_file_path[0] == 0x0)
+        return;
+
+    pddl_plan_file_strips_t plan;
+    int ret = pddlPlanFileStripsInit(&plan, &C.strips, C.plan_file_path,
+                                     &C.err);
+    assert(ret == 0);
+    assert(plan.state_size == pddlIVecSize(&plan.op) + 1);
+    assert(pddlISetIsSubset(&C.strips.goal, plan.state + plan.state_size - 1));
+
+    // Default configuration
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    h2FwBwCheckPlan(task, &cfg, &plan);
+
+    // All optional disambiguations turned on
+    cfg.disambiguate_fw_op_pre = pddl_true;
+    cfg.disambiguate_bw_op_pre = pddl_true;
+    h2FwBwCheckPlan(task, &cfg, &plan);
+
+    // No disambiguation
+    pddl_hm_mutex_config_t cfg_none = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg_none.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
+    h2FwBwCheckPlan(task, &cfg_none, &plan);
+
+    pddlPlanFileStripsFree(&plan);
+}
+
+/*
+ * Results of h^2 fw/bw do not contradict the known plan.
+ */
+TEST(hm_h2_fwbw_plan, strips)
+{
+    h2FwBwPlan(PDDL_HM_MUTEX_TASK_STRIPS);
+}
+
+/*
+ * Results of h^2 fw/bw on the task transformed to MG-STRIPS do not contradict
+ * the known plan.
+ */
+TEST(hm_h2_fwbw_plan_mg_strips, strips)
+{
+    h2FwBwPlan(PDDL_HM_MUTEX_TASK_MG_STRIPS);
+}
+
+/*
+ * Results of h^2 fw/bw on the task transformed to FDR do not contradict the
+ * known plan.
+ */
+TEST(hm_h2_fwbw_plan_task_fdr, strips)
+{
+    h2FwBwPlan(PDDL_HM_MUTEX_TASK_FDR);
+}
+
 /*
  * h^3 forward reachability.
  * Must be at least as strong as h^2 forward results.
