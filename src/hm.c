@@ -638,6 +638,129 @@ TEST(hm_h2_fwbw_task_fdr, hm_h2_fwbw)
     pddlISetFree(&unreachable_op);
 }
 
+/*
+ * h^2 fw/bw that ends only when neither direction finds anything new.
+ * Must be at least as strong as plain h^2 fw/bw.
+ */
+TEST(hm_h2_fwbw_fixpoint, hm_h2_fwbw)
+{
+    pddl_mutex_pairs_t mutex;
+    PDDL_ISET(unreachable_fact);
+    PDDL_ISET(unreachable_op);
+    pddlMutexPairsInitStrips(&mutex, &C.strips);
+
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg.m = 2;
+    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    cfg.strips = &C.strips;
+    cfg.mgroups = &C.mg;
+    cfg.fixpoint_both_dirs_unchanged = pddl_true;
+    cfg.mutex_pairs = &mutex;
+    cfg.unreachable_facts = &unreachable_fact;
+    cfg.unreachable_ops = &unreachable_op;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.mutex_pairs = &mutex;
+    res.unreachable_facts = &unreachable_fact;
+    res.unreachable_ops = &unreachable_op;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+    assertStronger(&mutex, &unreachable_fact, &unreachable_op,
+                   &h2fwbw_mutex, &h2fwbw_unreachable_fact,
+                   &h2fwbw_unreachable_op);
+
+    pddlMutexPairsFree(&mutex);
+    pddlISetFree(&unreachable_fact);
+    pddlISetFree(&unreachable_op);
+}
+
+/*
+ * An operator is found unreachable only if h^2 fw/bw ends when neither
+ * direction finds anything new.
+ *
+ * The variables are {0, 1, 2} and {3, 4, 5}, the initial state is {0, 3}, and
+ * the goal is {2}. The fact 0 is mutex with 4, and 1 is mutex with 5. The
+ * operator {4} -> {5} leads only to the state {1, 5}, which is a dead end.
+ */
+TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
+{
+    pddl_fdr_t fdr;
+    memset(&fdr, 0, sizeof(fdr));
+    pddlFDRVarsAdd(&fdr.var, 3);
+    pddlFDRVarsAdd(&fdr.var, 3);
+    fdr.init = PDDL_ZALLOC_ARR(int, 2);
+    pddlFDRPartStateInit(&fdr.goal);
+    pddlFDRPartStateSet(&fdr.goal, 0, 2);
+
+    // Values of the two variables, -1 means that the variable is not set
+    static const struct {
+        int pre[2];
+        int eff[2];
+    } ops[] = {
+        { { -1, 1 }, { 2, 2 } }, // {4} -> {2, 5}
+        { { -1, 1 }, { -1, 2 } }, // {4} -> {5}
+        { { 1, 0 }, { -1, 1 } }, // {1, 3} -> {4}
+        { { -1, -1 }, { 1, -1 } }, // {} -> {1}
+    };
+    pddlFDROpsInit(&fdr.op);
+    for (int op_id = 0; op_id < 4; ++op_id){
+        pddl_fdr_op_t *op = pddlFDROpNewEmpty();
+        op->name = PDDL_STRDUP("op");
+        op->cost = 1;
+        for (int var = 0; var < 2; ++var){
+            if (ops[op_id].pre[var] >= 0)
+                pddlFDRPartStateSet(&op->pre, var, ops[op_id].pre[var]);
+            if (ops[op_id].eff[var] >= 0)
+                pddlFDRPartStateSet(&op->eff, var, ops[op_id].eff[var]);
+        }
+        pddlFDROpsAddSteal(&fdr.op, op);
+    }
+
+    // Facts and operators have the same IDs as in the FDR task
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, &fdr);
+
+    static const pddl_bool_t flags[] = { pddl_false, pddl_true };
+    for (int i = 0; i < 2; ++i){
+        pddl_mutex_pairs_t mutex;
+        pddlMutexPairsInitStrips(&mutex, &mg_strips.strips);
+        pddlMutexPairsAddMGroups(&mutex, &mg_strips.mg);
+        int ret = pddlMutexPairsAdd(&mutex, 0, 4);
+        assert(ret == 0);
+        ret = pddlMutexPairsAdd(&mutex, 1, 5);
+        assert(ret == 0);
+        PDDL_ISET(unreachable_op);
+
+        pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+        cfg.m = 2;
+        cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+        cfg.strips = &mg_strips.strips;
+        cfg.mgroups = &mg_strips.mg;
+        cfg.mutex_pairs = &mutex;
+        cfg.fixpoint_both_dirs_unchanged = flags[i];
+
+        pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+        res.mutex_pairs = &mutex;
+        res.unreachable_ops = &unreachable_op;
+
+        ret = pddlHm(&cfg, &res, &C.err);
+        assert(ret == 0);
+        if (flags[i]){
+            assert(pddlISetSize(&unreachable_op) == 1);
+            assert(pddlISetIn(1, &unreachable_op));
+        }else{
+            assert(pddlISetSize(&unreachable_op) == 0);
+        }
+
+        pddlMutexPairsFree(&mutex);
+        pddlISetFree(&unreachable_op);
+    }
+
+    pddlMGStripsFree(&mg_strips);
+    pddlFDRFree(&fdr);
+}
+
 /** Checks that the results of h^2 fw/bw do not contradict the known plan.
  *  All states along the plan are alive. Therefore, they cannot contain mutex
  *  pairs or unreachable facts, and operators of the plan cannot be
@@ -699,9 +822,10 @@ static void h2FwBwPlan(pddl_hm_mutex_task_t task)
     pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
     h2FwBwCheckPlan(task, &cfg, &plan);
 
-    // All optional disambiguations turned on
+    // All optional improvements turned on
     cfg.disambiguate_fw_op_pre = pddl_true;
     cfg.disambiguate_bw_op_pre = pddl_true;
+    cfg.fixpoint_both_dirs_unchanged = pddl_true;
     h2FwBwCheckPlan(task, &cfg, &plan);
 
     // No disambiguation
@@ -1005,9 +1129,10 @@ static void h2FwBwRandTask(pddl_rand_t *rnd)
     h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
 
-    // All optional disambiguations turned on
+    // All optional improvements turned on
     cfg.disambiguate_fw_op_pre = pddl_true;
     cfg.disambiguate_bw_op_pre = pddl_true;
+    cfg.fixpoint_both_dirs_unchanged = pddl_true;
     h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
 
