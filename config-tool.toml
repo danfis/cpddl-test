@@ -2731,15 +2731,20 @@ translate-lmg-fd = ["translate", "--lmg", "fd", "stdout"]
 translate-lmg-none = ["translate", "--lmg", "none", "stdout"]
 translate-lendo = ["translate", "--lendo", "stdout"]
 translate-mg-h2 = ["translate", "--mg", "h2", "stdout"]
-translate-disamb-pre = ["translate", "--fdr-disamb", "pre", "--tp-hm", "h2fwbw", "stdout"]
-translate-disamb-res = ["translate", "--fdr-disamb", "res", "--tp-hm", "h2fwbw", "stdout"]
-translate-disamb-both = ["translate", "--fdr-disamb", "both", "--tp-hm", "h2fwbw", "stdout"]
-translate-disamb-only-goal = ["translate", "--fdr-disamb", "only-goal", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-pre = ["translate", "--fdr-disamb", "pre", "--h2", "stdout"]
+translate-disamb-res = ["translate", "--fdr-disamb", "res", "--h2", "stdout"]
+translate-disamb-both = ["translate", "--fdr-disamb", "both", "--h2", "stdout"]
+translate-disamb-only-goal = ["translate", "--fdr-disamb", "only-goal", "--h2", "stdout"]
 translate-disamb-both-fdr-h2fwbw = ["translate", "--fdr-disamb", "both", "--fdr-h2fwbw", "stdout"]
-translate-disamb-both-tnf = ["translate", "--fdr-disamb", "both", "--tp-hm", "h2fwbw", "--fdr-tnf", "f", "stdout"]
+translate-disamb-both-tnf = ["translate", "--fdr-disamb", "both", "--h2", "--fdr-tnf", "f", "stdout"]
 translate-disamb-both-no-prune = ["translate", "--fdr-disamb", "both", "stdout"]
-translate-disamb-both-minimal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "minimal", "--tp-hm", "h2fwbw", "stdout"]
-translate-disamb-both-ac-minimal-goal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "ac+minimal-goal", "--tp-hm", "h2fwbw", "stdout"]
+translate-disamb-both-minimal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "minimal", "--h2", "stdout"]
+translate-disamb-both-ac-minimal-goal = ["translate", "--fdr-disamb", "both", "--fdr-disamb-alg", "ac+minimal-goal", "--h2", "stdout"]
+translate-tp-clear = ["translate", "--tp-clear", "stdout"]
+translate-tp-reorder = ["translate", "--tp-clear", "--tp-h2fw", "-", "--tp-irr",
+                        "--tp-h2fwbw", "task=fdr", "--tp-dedup", "stdout"]
+translate-tp-h2fwbw-params = ["translate", "--tp-h2fwbw", "disamb=no,tm=100", "stdout"]
+translate-tp-h3fw = ["translate", "--tp-h3fw", "tm=100,excess-mem=1000000", "stdout"]
 
 # --- lmg ---
 lmg = ["lmg", "stdout"]
@@ -2806,7 +2811,7 @@ gplan-heur-disamb-only-goal = ["gplan", "astar", "lmc", "stdout", "--heur-disamb
 gplan-heur-disamb-tb = ["gplan", "gbfs", "goal-count", "stdout", "--tb-heur", "ff", "--heur-disamb", "--fdr-disamb", "both"]
 gplan-heur-disamb-err-no-fdr-disamb = ["gplan", "astar", "lmc", "stdout", "--heur-disamb"]
 gplan-heur-disamb-err-no-heur = ["gplan", "astar", "blind", "stdout", "--heur-disamb", "--fdr-disamb", "both"]
-gplan-h2 = ["gplan", "astar", "lmc", "stdout", "--tp-hm", "h2fwbw"]
+gplan-h2 = ["gplan", "astar", "lmc", "stdout", "--h2"]
 gplan-fdr-h2fwbw = ["gplan", "astar", "lmc", "stdout", "--fdr-h2fwbw"]
 gplan-tastar-lmc = ["gplan", "tastar", "lmc", "stdout"]
 gplan-twastar-ff = ["gplan", "twastar", "ff", "stdout", "--h-weight", "2"]
@@ -2857,6 +2862,7 @@ symb-astar-bw = ["symb-astar", "none", "blind", "stdout"]
 symb-astar-fwbw = ["symb-astar", "blind", "blind", "stdout"]
 symb-gbfs-fw-AI = ["symb-gbfs", "A+I", "none", "stdout"]
 symb-gbfs-fwbw-AI = ["symb-gbfs", "A+I", "blind", "stdout"]
+symb-astar-fw-tp-clear = ["symb-astar", "--tp-clear", "blind", "none", "stdout"]
 symb-gbfs-fw-AI-anytime = ["symb-gbfs", "A+I", "none", "<OUT>plan", "--anytime"]
 symb-gbfs-fwbw-AI-anytime = ["symb-gbfs", "A+I", "blind", "<OUT>plan", "--anytime"]
 symb-astar-bw-bwG = ["symb-astar", "none", "bw-G", "stdout"]
@@ -2904,6 +2910,7 @@ symb-astar-bw             = ["CUDD"]
 symb-astar-fwbw           = ["CUDD"]
 symb-gbfs-fw-AI           = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI         = ["CUDD", "CPLEX"]
+symb-astar-fw-tp-clear    = ["CUDD"]
 symb-gbfs-fw-AI-anytime   = ["CUDD", "CPLEX"]
 symb-gbfs-fwbw-AI-anytime = ["CUDD", "CPLEX"]
 symb-astar-bw-bwG         = ["CUDD", "CPLEX"]
@@ -2933,13 +2940,19 @@ lplan-tgbfs-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-blind = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tastar-blind = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-hmax = ["ipc-2014/seq-opt/transport/p01"]
-lplan-tastar-hmax = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tastar-hmax = [
+    "ipc-2014/seq-opt/transport/p01",
+    "ipc-2008/seq-opt/scanalyzer/p01",
+]
 lplan-gbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-lazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tlazy-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tgbfs-ff-anytime = ["ipc-2014/seq-opt/transport/p01"]
 lplan-astar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
-lplan-tastar-hmax-anytime = ["ipc-2014/seq-opt/transport/p01"]
+lplan-tastar-hmax-anytime = [
+    "ipc-2014/seq-opt/transport/p01",
+    "ipc-2008/seq-opt/scanalyzer/p01",
+]
 lplan-astar-hmax-tb-ff = ["ipc-2014/seq-opt/transport/p01"]
 # The transition-based A* evaluates each successor once per transition
 # pushed before the successor is stored: too slow on scanalyzer (h^max +
@@ -3244,6 +3257,8 @@ symb-astar-bw-bwG-gsl-no-split = "script:symb-optimal"
 symb-astar-bw-bwG-gsl-blind = "script:symb-optimal"
 symb-astar-fwbw-bwG-gsl-none = "script:symb-optimal"
 symb-gbfs-bw-bwG-bwic = "script:plan-out-reduce-to-plan-found"
+symb-astar-fw-tp-clear = "script:symb-optimal"
+
 gplan-gbfs-ff-anytime = "script:plan-anytime-check"
 gplan-lazy-ff-anytime = "script:plan-anytime-check"
 gplan-tlazy-ff-anytime = "script:plan-anytime-check"
