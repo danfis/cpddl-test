@@ -639,21 +639,34 @@ static void exPartState(pddl_fdr_part_state_t *ps,
 }
 
 /** Initializes a task without operators, and with var_size variables having
- *  three values each. */
-static void exFDRInit(pddl_fdr_t *fdr,
-                      int var_size,
-                      const int *init,
-                      const int *goal)
+ *  val_size[] values. */
+static void exFDRInitVars(pddl_fdr_t *fdr,
+                          int var_size,
+                          const int *val_size,
+                          const int *init,
+                          const int *goal)
 {
     memset(fdr, 0, sizeof(*fdr));
     for (int var = 0; var < var_size; ++var)
-        pddlFDRVarsAdd(&fdr->var, 3);
+        pddlFDRVarsAdd(&fdr->var, val_size[var]);
     fdr->init = PDDL_ZALLOC_ARR(int, var_size);
     for (int var = 0; var < var_size; ++var)
         fdr->init[var] = fdr->var.global_id_to_val[init[var]]->val_id;
     pddlFDRPartStateInit(&fdr->goal);
     exPartState(&fdr->goal, &fdr->var, goal);
     pddlFDROpsInit(&fdr->op);
+}
+
+/** Same as exFDRInitVars(), but all variables have three values. There can be
+ *  at most three variables. */
+static void exFDRInit(pddl_fdr_t *fdr,
+                      int var_size,
+                      const int *init,
+                      const int *goal)
+{
+    static const int val_size[] = { 3, 3, 3 };
+    assert(var_size <= 3);
+    exFDRInitVars(fdr, var_size, val_size, init, goal);
 }
 
 static void exFDRAddOp(pddl_fdr_t *fdr, const int *pre, const int *eff)
@@ -819,6 +832,112 @@ TEST_ONCE(hm_h2_fwbw_disamb_fw_op_ex)
     }
 
     pddlMGStripsFree(&mg_strips);
+    pddlFDRFree(&fdr);
+}
+
+/** Returns true if h^2 fw/bw finds that facts f1 and f2 are mutex. The array
+ *  mutex_in contains pairs of facts that are mutex on the input, and it is
+ *  terminated by -1. */
+static pddl_bool_t exFindsMutex(const pddl_fdr_t *fdr,
+                                const int *mutex_in,
+                                pddl_bool_t fw_op_use_dead,
+                                int f1,
+                                int f2)
+{
+    // Facts have the same IDs as in the FDR task
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, fdr);
+
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &mg_strips.strips);
+    pddlMutexPairsAddMGroups(&mutex, &mg_strips.mg);
+    for (int i = 0; mutex_in[i] >= 0; i += 2){
+        int ret = pddlMutexPairsAdd(&mutex, mutex_in[i], mutex_in[i + 1]);
+        assert(ret == 0);
+    }
+    assert(!pddlMutexPairsIsMutex(&mutex, f1, f2));
+
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg.m = 2;
+    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    cfg.strips = &mg_strips.strips;
+    cfg.mgroups = &mg_strips.mg;
+    cfg.mutex_pairs = &mutex;
+    cfg.disambiguate_fw_op_use_dead = fw_op_use_dead;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.mutex_pairs = &mutex;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+    pddl_bool_t found = pddlMutexPairsIsMutex(&mutex, f1, f2);
+
+    pddlMutexPairsFree(&mutex);
+    pddlMGStripsFree(&mg_strips);
+    return found;
+}
+
+/*
+ * Dead facts from the disambiguation of forward operators are e-deleted by the
+ * backward operators.
+ *
+ * The variables are {0, 1, 2}, {3, 4, 5, 6}, and {7, 8, 9}, the initial state
+ * is {2, 3, 7}, and the goal is {1, 5}. The operator {0} -> {1} cannot be
+ * applied in a state with 3 (mutex with 0) or 4 (mutex with 1). So, it needs 5
+ * or 6, and 7 is dead because it is mutex with both. Since both 5 and 6 remain
+ * possible, the operator does not get any new precondition. This is needed for
+ * finding that 0 and 7 are mutex.
+ */
+TEST_ONCE(hm_h2_fwbw_fw_op_dead_bw_del_ex)
+{
+    pddl_fdr_t fdr;
+    exFDRInitVars(&fdr, 3, (int[]){ 3, 4, 3 }, (int[]){ 2, 3, 7 },
+                  (int[]){ 1, 5, -1 });
+    exFDRAddOp(&fdr, (int[]){ 0, -1 }, (int[]){ 1, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, 4, -1 }, (int[]){ 0, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, 5, -1 }, (int[]){ 0, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, 6, -1 }, (int[]){ 0, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, -1 }, (int[]){ 4, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, -1 }, (int[]){ 5, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, -1 }, (int[]){ 6, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, 3, -1 }, (int[]){ 1, -1 });
+    exFDRAddOp(&fdr, (int[]){ 1, 3, -1 }, (int[]){ 5, 8, -1 });
+    exFDRAddOp(&fdr, (int[]){ 1, 6, -1 }, (int[]){ 5, -1 });
+    exFDRAddOp(&fdr, (int[]){ 0, 4, 8, -1 }, (int[]){ 2, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, -1 }, (int[]){ 4, 7, -1 });
+    exFDRAddOp(&fdr, (int[]){ 2, -1 }, (int[]){ 9, -1 });
+
+    const int mutex[] = { 0, 3, 1, 4, 5, 7, 6, 7, -1 };
+    assert(exFindsMutex(&fdr, mutex, pddl_true, 0, 7));
+    assert(!exFindsMutex(&fdr, mutex, pddl_false, 0, 7));
+
+    pddlFDRFree(&fdr);
+}
+
+/*
+ * Dead facts from the disambiguation of forward operators are removed from add
+ * effects of the backward operators.
+ *
+ * The variables are {0, 1, 2}, {3, 4, 5}, and {6, 7}, the initial state is
+ * {1, 4, 7}, and the goal is {3}. The operator {} -> {2, 6} cannot be applied
+ * in a state with 5 (mutex with 2), so 5 is dead. Therefore, 0 is dead too,
+ * because it is only in states with 5. This is needed for finding that 0 and 6
+ * are mutex.
+ */
+TEST_ONCE(hm_h2_fwbw_fw_op_dead_bw_add_ex)
+{
+    pddl_fdr_t fdr;
+    exFDRInitVars(&fdr, 3, (int[]){ 3, 3, 2 }, (int[]){ 1, 4, 7 },
+                  (int[]){ 3, -1 });
+    exFDRAddOp(&fdr, (int[]){ -1 }, (int[]){ 2, 6, -1 });
+    exFDRAddOp(&fdr, (int[]){ 7, -1 }, (int[]){ 1, 6, -1 });
+    exFDRAddOp(&fdr, (int[]){ 1, -1 }, (int[]){ 3, -1 });
+    exFDRAddOp(&fdr, (int[]){ -1 }, (int[]){ 0, 5, -1 });
+
+    const int mutex[] = { 2, 5, -1 };
+    assert(exFindsMutex(&fdr, mutex, pddl_true, 0, 6));
+    assert(!exFindsMutex(&fdr, mutex, pddl_false, 0, 6));
+
     pddlFDRFree(&fdr);
 }
 
