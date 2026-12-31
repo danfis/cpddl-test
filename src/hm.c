@@ -452,53 +452,6 @@ TEST(hm_h2_fw_null_unreachable, hm_h2_fw)
 }
 
 /*
- * h^2 fwbw with disambiguation of backward operators' preconditions enabled.
- * This is an additional strengthening on top of the default DISAMB_STRONG,
- * so results must be at least as strong as plain h2fwbw.
- */
-TEST(hm_h2_fwbw_disamb_bw_op_pre, hm_h2_fwbw)
-{
-    pddl_mutex_pairs_t mutex;
-    PDDL_ISET(unreachable_fact);
-    PDDL_ISET(unreachable_op);
-    pddlMutexPairsInitStrips(&mutex, &C.strips);
-
-    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
-    cfg.m = 2;
-    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
-    cfg.strips = &C.strips;
-    cfg.mgroups = &C.mg;
-    cfg.disambiguate_bw_op_pre = pddl_true;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
-
-    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
-
-    int ret = pddlHm(&cfg, &res, &C.err);
-    assert(ret == 0);
-
-    /* Enabling bw_op_pre disambiguation must produce >= h2fwbw results */
-    assertStronger(&mutex, &unreachable_fact, &unreachable_op,
-                    &h2fwbw_mutex, &h2fwbw_unreachable_fact, &h2fwbw_unreachable_op);
-
-    printMutexCmp("h2fwbw disamb_bw_op_pre",
-                  (unsigned long)mutex.num_mutex_pairs,
-                  (unsigned long)h2fwbw_mutex.num_mutex_pairs);
-    printExtraFacts("h2fwbw disamb_bw_op_pre",
-                    &unreachable_fact, &h2fwbw_unreachable_fact);
-    printExtraOps("h2fwbw disamb_bw_op_pre",
-                  &unreachable_op, &h2fwbw_unreachable_op);
-
-    pddlMutexPairsFree(&mutex);
-    pddlISetFree(&unreachable_fact);
-    pddlISetFree(&unreachable_op);
-}
-
-/*
  * h^2 fwbw with all *_use_dead flags disabled.
  * Disabling use of dead facts from disambiguation weakens the analysis,
  * placing the result between h2fw (lower bound) and h2fwbw (upper bound).
@@ -515,8 +468,7 @@ TEST(hm_h2_fwbw_no_dead, hm_h2_fwbw)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.disambiguate_fw_op_use_dead = pddl_false;
-    cfg.disambiguate_bw_op_pre_use_dead = pddl_false;
+    cfg.disambiguate_op_use_dead = pddl_false;
     cfg.disambiguate_bw_init_use_dead = pddl_false;
     cfg.mutex_pairs = &mutex;
     cfg.unreachable_facts = &unreachable_fact;
@@ -774,8 +726,8 @@ TEST_ONCE(hm_h2_fwbw_no_disamb_ex)
 }
 
 /*
- * Disambiguation of forward operators takes into account both preconditions
- * and add effects, unless .disambiguate_fw_op_ignore_add_eff is set.
+ * Disambiguation of operators takes into account both preconditions and add
+ * effects, unless .disambiguate_op_ignore_add_eff is set.
  *
  * The variables are {0, 1, 2}, {3, 4, 5}, and {6, 7, 8}, the initial state is
  * {2, 3, 6}, and the goal is {1, 5}. The operator {0} -> {1} cannot be applied
@@ -819,7 +771,7 @@ TEST_ONCE(hm_h2_fwbw_disamb_fw_op_ex)
         cfg.strips = &mg_strips.strips;
         cfg.mgroups = &mg_strips.mg;
         cfg.mutex_pairs = &mutex;
-        cfg.disambiguate_fw_op_ignore_add_eff = flags[i];
+        cfg.disambiguate_op_ignore_add_eff = flags[i];
 
         pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
         res.mutex_pairs = &mutex;
@@ -840,7 +792,7 @@ TEST_ONCE(hm_h2_fwbw_disamb_fw_op_ex)
  *  terminated by -1. */
 static pddl_bool_t exFindsMutex(const pddl_fdr_t *fdr,
                                 const int *mutex_in,
-                                pddl_bool_t fw_op_use_dead,
+                                pddl_bool_t op_use_dead,
                                 int f1,
                                 int f2)
 {
@@ -863,7 +815,7 @@ static pddl_bool_t exFindsMutex(const pddl_fdr_t *fdr,
     cfg.strips = &mg_strips.strips;
     cfg.mgroups = &mg_strips.mg;
     cfg.mutex_pairs = &mutex;
-    cfg.disambiguate_fw_op_use_dead = fw_op_use_dead;
+    cfg.disambiguate_op_use_dead = op_use_dead;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
     res.mutex_pairs = &mutex;
@@ -878,8 +830,8 @@ static pddl_bool_t exFindsMutex(const pddl_fdr_t *fdr,
 }
 
 /*
- * Dead facts from the disambiguation of forward operators are e-deleted by the
- * backward operators.
+ * Dead facts from the disambiguation of operators are e-deleted by the backward
+ * operators.
  *
  * The variables are {0, 1, 2}, {3, 4, 5, 6}, and {7, 8, 9}, the initial state
  * is {2, 3, 7}, and the goal is {1, 5}. The operator {0} -> {1} cannot be
@@ -915,8 +867,8 @@ TEST_ONCE(hm_h2_fwbw_fw_op_dead_bw_del_ex)
 }
 
 /*
- * Dead facts from the disambiguation of forward operators are removed from add
- * effects of the backward operators.
+ * Dead facts from the disambiguation of operators are removed from add effects
+ * of the backward operators.
  *
  * The variables are {0, 1, 2}, {3, 4, 5}, and {6, 7}, the initial state is
  * {1, 4, 7}, and the goal is {3}. The operator {} -> {2, 6} cannot be applied
@@ -1002,8 +954,7 @@ static void h2FwBwPlan(pddl_hm_mutex_task_t task)
     pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
     h2FwBwCheckPlan(task, &cfg, &plan);
 
-    // All optional improvements turned on
-    cfg.disambiguate_bw_op_pre = pddl_true;
+    // The stronger fixpoint
     cfg.fixpoint_both_dirs_unchanged = pddl_true;
     h2FwBwCheckPlan(task, &cfg, &plan);
 
@@ -1012,9 +963,9 @@ static void h2FwBwPlan(pddl_hm_mutex_task_t task)
     cfg_none.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
     h2FwBwCheckPlan(task, &cfg_none, &plan);
 
-    // Add effects are not used in the disambiguation of forward operators
+    // Add effects are not used in the disambiguation of operators
     pddl_hm_mutex_config_t cfg_ign = PDDL_HM_MUTEX_CONFIG_INIT;
-    cfg_ign.disambiguate_fw_op_ignore_add_eff = pddl_true;
+    cfg_ign.disambiguate_op_ignore_add_eff = pddl_true;
     h2FwBwCheckPlan(task, &cfg_ign, &plan);
 
     pddlPlanFileStripsFree(&plan);
@@ -1313,8 +1264,7 @@ static void h2FwBwRandTask(pddl_rand_t *rnd)
     h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
 
-    // All optional improvements turned on
-    cfg.disambiguate_bw_op_pre = pddl_true;
+    // The stronger fixpoint
     cfg.fixpoint_both_dirs_unchanged = pddl_true;
     h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
@@ -1325,9 +1275,9 @@ static void h2FwBwRandTask(pddl_rand_t *rnd)
     h2FwBwCheckAlive(&cfg_none, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
 
-    // Add effects are not used in the disambiguation of forward operators
+    // Add effects are not used in the disambiguation of operators
     pddl_hm_mutex_config_t cfg_ign = PDDL_HM_MUTEX_CONFIG_INIT;
-    cfg_ign.disambiguate_fw_op_ignore_add_eff = pddl_true;
+    cfg_ign.disambiguate_op_ignore_add_eff = pddl_true;
     h2FwBwCheckAlive(&cfg_ign, &fdr, &mg_strips, &mutex, &unreachable_fact,
                      alive, state_size);
 
