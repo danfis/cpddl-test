@@ -309,6 +309,9 @@ name = "ipc-2002/driverlog/pfile1"
 
 [[tasks]]
 name = "ipc-2002/freecell/pfile1"
+disable = [
+    "famgroup_fdr",
+]
 
 [[tasks]]
 name = "ipc-2002/rovers/pfile1"
@@ -318,12 +321,18 @@ name = "ipc-2002/zenotravel/pfile1"
 
 [[tasks]]
 name = "ipc-2004/airport/p01-airport1-p1"
+disable = [
+    "famgroup_fdr",
+]
 
 [[tasks]]
 name = "ipc-2004/pipesworld-notankage/p01-net1-b6-g2"
 
 [[tasks]]
 name = "ipc-2004/pipesworld-tankage/p01-net1-b6-g2-t50"
+disable = [
+    "famgroup_fdr",
+]
 
 [[tasks]]
 name = "ipc-2004/satellite/p01-pfile1"
@@ -333,6 +342,9 @@ name = "ipc-2006/pathways/p01"
 
 [[tasks]]
 name = "ipc-2006/pipesworld/p01-net1-b6-g2-t50"
+disable = [
+    "famgroup_fdr",
+]
 
 [[tasks]]
 name = "ipc-2006/rovers/p01"
@@ -357,6 +369,9 @@ name = "ipc-2008/seq-opt/parcprinter/p01"
 
 [[tasks]]
 name = "ipc-2008/seq-opt/pegsol/p01"
+disable = [
+    "famgroup_fdr",
+]
 
 [[tasks]]
 name = "ipc-2008/seq-opt/scanalyzer/p01"
@@ -483,6 +498,8 @@ disable = [
     "fdr_conj_exact",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -493,6 +510,10 @@ disable = [
 
 [[tasks]]
 name = "ipc-2011/seq-opt/scanalyzer/p01"
+disable = [
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
+]
 
 [[tasks]]
 name = "ipc-2011/seq-opt/sokoban/p01"
@@ -535,6 +556,7 @@ name = "ipc-2011/seq-opt/woodworking/p01"
 disable = [
     "lifted_search",
     "lifted_search_unit_cost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -590,6 +612,7 @@ disable = [
     "fdr_conj_exact",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -599,6 +622,8 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -739,6 +764,7 @@ disable = [
     "search_trans_astar_upper_bound_f_stop",
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_init",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -785,6 +811,7 @@ disable = [
     "search_wastar_upper_bound_no_f_stop",
     "search_trans_wastar_upper_bound_no_f_stop",
     "search_trans_astar_op_pot_lmc_tb_gc",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -863,6 +890,7 @@ disable = [
 name = "ipc-2006/pathways/p20"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -872,6 +900,8 @@ disable = [
     "fdr_conj_exact",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -880,6 +910,7 @@ disable = [
     "test-set:large",
     "endomorphism_fdr",
     "endomorphism_fdr_nocost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -939,6 +970,7 @@ disable = [
     "search_wastar_upper_bound_no_f_stop",
     "search_trans_wastar_upper_bound_no_f_stop",
     "search_trans_astar_op_pot_lmc_tb_gc",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1010,6 +1042,7 @@ disable = [
     "endomorphism_fdr_nocost",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1026,6 +1059,10 @@ disable = [
     "endomorphism_fdr_nocost",
     "fdr_conj_exact",
     "hpot",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -1036,6 +1073,7 @@ disable = [
     "symbolic_search",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1047,6 +1085,9 @@ disable = [
     "fdr_conj_exact",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1055,6 +1096,7 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1063,6 +1105,7 @@ disable = [
     "test-set:large",
     "endomorphism_fdr",
     "endomorphism_fdr_nocost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1129,6 +1172,9 @@ disable = [
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
     "h2_heur_dyn_prog_plan_states",
+    "famgroup_exactly_one_max",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -1141,6 +1187,7 @@ disable = [
 name = "ipc-2011/seq-opt/barman/pfile05-020"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1159,12 +1206,14 @@ disable = [
 name = "ipc-2011/seq-opt/floortile/opt-p05-009"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2011/seq-opt/floortile/opt-p10-020"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1239,6 +1288,7 @@ disable = [
     "search_trans_wastar_upper_bound_no_f_stop",
     "search_trans_gbfs_op_pot_init",
     "heur_disamb_search_hmax",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1309,6 +1359,7 @@ disable = [
     "search_trans_wastar_upper_bound_no_f_stop",
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_init",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1353,6 +1404,7 @@ disable = [
     "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1361,6 +1413,7 @@ disable = [
     "test-set:large",
     "endomorphism_fdr",
     "endomorphism_fdr_nocost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1417,6 +1470,8 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_all",
 ]
 
 [[tasks]]
@@ -1426,6 +1481,8 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_all",
 ]
 
 [[tasks]]
@@ -1435,6 +1492,8 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -1468,12 +1527,14 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2011/seq-opt/woodworking/p10"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1481,6 +1542,7 @@ name = "ipc-2011/seq-opt/woodworking/p20"
 disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1489,24 +1551,28 @@ disable = [
     "test-set:large",
     "endomorphism_fdr",
     "endomorphism_fdr_nocost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/barman/p638.1"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/barman/p839.1"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/cavediving/testing01"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1589,6 +1655,7 @@ disable = [
     "disamb_task_apply_search",
     "heur_disamb_search_hmax",
     "heur_disamb_search_lmc",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1619,6 +1686,7 @@ disable = [
     "test-set:large",
     "fdr_conj_exact",
     "h2_heur_dyn_prog_plan_states",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1626,18 +1694,21 @@ name = "ipc-2014/seq-opt/citycar/p3-3-3-3-2"
 disable = [
     "test-set:large",
     "fdr_conj_exact",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/floortile/p02-5-4-2"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
 name = "ipc-2014/seq-opt/floortile/p03-6-5-2"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1649,6 +1720,8 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -1743,6 +1816,7 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1750,6 +1824,8 @@ name = "ipc-2014/seq-opt/openstacks/p50_3"
 disable = [
     "test-set:large",
     "h2_heur_dyn_prog_init_state",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -1760,6 +1836,9 @@ disable = [
     "disamb_task_min",
     "disambiguation_min_full",
     "fdr_conj_exact",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
 ]
 
 [[tasks]]
@@ -1771,6 +1850,10 @@ disable = [
     "disambiguation_min_full",
     "fdr_conj_exact",
     "h2_heur_dyn_prog_init_state",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -1778,6 +1861,7 @@ name = "ipc-2014/seq-opt/tetris/p01-6"
 disable = [
     "test-set:large",
     "fdr_conj_exact",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1785,6 +1869,7 @@ name = "ipc-2014/seq-opt/tetris/p03-6"
 disable = [
     "test-set:large",
     "fdr_conj_exact",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1795,6 +1880,9 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
 ]
 
 [[tasks]]
@@ -1804,6 +1892,8 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -1813,6 +1903,8 @@ disable = [
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -1831,6 +1923,7 @@ disable = [
     "fdr_conj_exact",
     "h2_heur_dyn_prog_init_state",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1847,6 +1940,7 @@ disable = [
     "test-set:large",
     "h2_heur_dyn_prog_plan_states",
     "h2_heur_dyn_prog_mutex",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1922,6 +2016,7 @@ disable = [
     "symbolic_search_fwbw_astar_AI_bwG_no_goal_split",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -1941,6 +2036,7 @@ disable = [
     "hpot",
     "lifted_search",
     "lifted_search_unit_cost",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2000,6 +2096,7 @@ disable = [
 name = "ipc-2018/seq-opt/data-network/p20"
 disable = [
     "test-set:large",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2172,6 +2269,10 @@ disable = [
     "disamb_task_apply_search",
     "heur_disamb_search_hmax",
     "heur_disamb_search_lmc",
+    "famgroup_exactly_one_max",
+    "famgroup_exactly_one_min",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -2239,6 +2340,7 @@ disable = [
     "symbolic_search_bw_gbfs_bwG_bwic",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2310,6 +2412,7 @@ disable = [
     "search_anytime_trans_lazy_ff_reopen",
     "symbolic_search_bw_astar_bwA",
     "symbolic_search_bw_astar_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2365,6 +2468,7 @@ disable = [
     "symbolic_search_bw_gbfs_bwG_bwic",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2664,6 +2768,7 @@ disable = [
     "symbolic_search_bw_gbfs_bwG_bwic",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -2742,6 +2847,8 @@ disable = [
     "search_trans_gbfs_op_pot_gc",
     "search_trans_gbfs_op_pot_gc_tb_ff",
     "search_trans_gbfs_op_pot_init",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -2978,6 +3085,7 @@ disable = [
     "symbolic_search_bw_gbfs_bwG_bwic",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3046,6 +3154,7 @@ disable = [
     "search_trans_astar_op_pot_lmc_tb_gc",
     "search_trans_gbfs_op_pot_ff_tb_gc",
     "search_trans_gbfs_op_pot_gc_tb_ff",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3159,6 +3268,7 @@ disable = [
     "lifted_search_astar_hmax_tb_dl",
     "lifted_search_trans_astar_hmax_tb_dl",
     "lifted_blind_search_sql",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3166,6 +3276,8 @@ name = "unsolve-ipc-2016/bag-barman/prob01"
 disable = [
     "test-set:large",
     "hpot",
+    "famgroup_fdr",
+    "famgroup_exactly_one_max",
 ]
 
 [[tasks]]
@@ -3260,6 +3372,7 @@ disable = [
     "symbolic_search_bw_gbfs_bwG_bwic",
     "symbolic_search_bw_astar_bwAG",
     "symbolic_search_fwbw_astar_AI_bwAG",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3267,6 +3380,7 @@ name = "unsolve-ipc-2016/cave-diving/satprob02"
 disable = [
     "test-set:large",
     "hpot",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3294,6 +3408,9 @@ disable = [
     "lifted_search",
     "lifted_search_unit_cost",
     "symbolic_search",
+    "famgroup_exactly_one_max",
+    "famgroup_fdr",
+    "famgroup_maximal",
 ]
 
 [[tasks]]
@@ -3318,6 +3435,7 @@ disable = [
     "search_trans_astar_op_pot_gc_tb_ff",
     "search_trans_astar_op_pot_lmc_tb_gc",
     "symbolic_search_bw_gbfs_bwG_bwic",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3325,6 +3443,7 @@ name = "unsolve-ipc-2016/document-transfer/prob01"
 disable = [
     "test-set:large",
     "fdr_conj_exact",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
@@ -3436,6 +3555,7 @@ disable = [
     "test-set:large",
     "fdr_conj_exact",
     "hpot",
+    "famgroup_fdr",
 ]
 
 [[tasks]]
