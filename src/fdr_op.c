@@ -106,6 +106,100 @@ TEST_ONCE(fdr_part_state_contradict_ex)
     exContradict("01 31 41", "11 21 42", pddl_true);
 }
 
+#define UNION_VARS 4
+
+/** Checks the iteration over variables set in at least one of two partial
+ *  states given as values of all variables, where -1 means not set */
+static void exVarUnion(const int *vals1, const int *vals2)
+{
+    pddl_fdr_part_state_t ps1, ps2;
+    pddlFDRPartStateInit(&ps1);
+    pddlFDRPartStateInit(&ps2);
+    for (int var = 0; var < UNION_VARS; ++var){
+        if (vals1[var] >= 0)
+            pddlFDRPartStateSet(&ps1, var, vals1[var]);
+        if (vals2[var] >= 0)
+            pddlFDRPartStateSet(&ps2, var, vals2[var]);
+    }
+
+    int next = 0;
+    PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION(&ps1, &ps2, var, val1, val2){
+        for (; next < var; ++next)
+            assert(vals1[next] < 0 && vals2[next] < 0);
+        assert(var == next);
+        assert(var < UNION_VARS);
+        assert(val1 >= 0 || val2 >= 0);
+        assert(val1 == vals1[var]);
+        assert(val2 == vals2[var]);
+        ++next;
+    }
+    for (; next < UNION_VARS; ++next)
+        assert(vals1[next] < 0 && vals2[next] < 0);
+
+    pddlFDRPartStateFree(&ps1);
+    pddlFDRPartStateFree(&ps2);
+}
+
+/*
+ * PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION() visits every variable set in at
+ * least one of the partial states exactly once, in the ascending order, and
+ * with the right values. All pairs of partial states over four variables with
+ * two values are tested, including the empty ones.
+ */
+TEST_ONCE(fdr_part_state_var_union)
+{
+    int num = 1;
+    for (int i = 0; i < 2 * UNION_VARS; ++i)
+        num *= 3;
+    for (int id = 0; id < num; ++id){
+        int vals[2 * UNION_VARS];
+        for (int i = 0, code = id; i < 2 * UNION_VARS; ++i, code /= 3)
+            vals[i] = (code % 3) - 1;
+        exVarUnion(vals, vals + UNION_VARS);
+    }
+}
+
+/*
+ * break and continue work in PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION() as in
+ * an ordinary loop, and the macro can be nested.
+ */
+TEST_ONCE(fdr_part_state_var_union_control)
+{
+    pddl_fdr_part_state_t ps1, ps2;
+    pddlFDRPartStateInit(&ps1);
+    pddlFDRPartStateInit(&ps2);
+    exPartState(&ps1, "00 21");
+    exPartState(&ps2, "10 21 31");
+
+    int num = 0;
+    PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION(&ps1, &ps2, var, val1, val2){
+        if (val1 < 0 && val2 == 0)
+            continue;
+        if (var == 3)
+            break;
+        assert(var == 0 || var == 2);
+        ++num;
+    }
+    assert(num == 2);
+
+    num = 0;
+    int num_same = 0;
+    PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION(&ps1, &ps2, var, val1, val2){
+        PDDL_FDR_PART_STATE_FOR_EACH_VAR_UNION(&ps2, &ps1, var2, x2, x1){
+            ++num;
+            if (var == var2){
+                assert(x1 == val1 && x2 == val2);
+                ++num_same;
+            }
+        }
+    }
+    assert(num == 16);
+    assert(num_same == 4);
+
+    pddlFDRPartStateFree(&ps1);
+    pddlFDRPartStateFree(&ps2);
+}
+
 #define EX(...) (struct ex_op){ __VA_ARGS__ }
 
 /*

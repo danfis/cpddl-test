@@ -601,6 +601,308 @@ TEST_ONCE(famgroup_exactly_one_min_prioritize_uncovered)
     pddlStripsFree(&strips);
 }
 
+/** Asserts that every mutex group from MG has at most one (exactly one if it
+ *  is marked as such) fact in the given state of FDR */
+static void checkMGroupsInFDRState(const pddl_mgroups_t *mg,
+                                   const pddl_fdr_t *fdr,
+                                   const int *state)
+{
+    PDDL_ISET(facts);
+    for (int var = 0; var < fdr->var.var_size; ++var)
+        pddlISetAdd(&facts, fdr->var.var[var].val[state[var]].global_id);
+    for (int mi = 0; mi < mg->mgroup_size; ++mi){
+        const pddl_mgroup_t *m = mg->mgroup + mi;
+        int size = pddlISetIntersectionSize(&m->mgroup, &facts);
+        assert(size <= 1);
+        assert(!m->is_exactly_one || size == 1);
+    }
+    pddlISetFree(&facts);
+}
+
+/** Checks the mutex groups MG in the states of FDR visited by random walks */
+static void checkMGroupsFDR(const pddl_mgroups_t *mg, const pddl_fdr_t *fdr)
+{
+    pddl_rand_t rnd;
+    pddlRandInit(&rnd, 1234);
+    int *state = PDDL_ALLOC_ARR(int, fdr->var.var_size);
+    for (int walk = 0; walk < 10; ++walk){
+        memcpy(state, fdr->init, sizeof(int) * fdr->var.var_size);
+        checkMGroupsInFDRState(mg, fdr, state);
+        for (int step = 0; step < 30; ++step){
+            PDDL_ISET(app);
+            for (int op_id = 0; op_id < fdr->op.op_size; ++op_id){
+                if (pddlFDROpIsApplicable(fdr->op.op[op_id], state))
+                    pddlISetAdd(&app, op_id);
+            }
+            int size = pddlISetSize(&app);
+            if (size > 0){
+                int i = PDDL_MIN((int)pddlRand(&rnd, 0, size), size - 1);
+                const pddl_fdr_op_t *op = fdr->op.op[pddlISetGet(&app, i)];
+                pddlFDROpApplyOnStateInPlace(op, fdr->var.var_size, state);
+                checkMGroupsInFDRState(mg, fdr, state);
+            }
+            pddlISetFree(&app);
+            if (size == 0)
+                break;
+        }
+    }
+    PDDL_FREE(state);
+}
+
+/** Returns true if FACTS is a subset (superset if MAXIMAL is false) of some
+ *  variable of FDR */
+static pddl_bool_t isSkippedByFDRVar(const pddl_fdr_t *fdr,
+                                     const pddl_iset_t *facts,
+                                     pddl_bool_t maximal)
+{
+    pddl_bool_t skipped = pddl_false;
+    for (int vi = 0; vi < fdr->var.var_size; ++vi){
+        const pddl_fdr_var_t *var = fdr->var.var + vi;
+        PDDL_ISET(var_facts);
+        for (int val = 0; val < var->val_size; ++val)
+            pddlISetAdd(&var_facts, var->val[val].global_id);
+        if ((maximal && pddlISetIsSubset(facts, &var_facts))
+                || (!maximal && pddlISetIsSubset(&var_facts, facts))){
+            skipped = pddl_true;
+        }
+        pddlISetFree(&var_facts);
+    }
+    return skipped;
+}
+
+/**
+ * Infers fam-groups of FDR with several configurations, and checks that they
+ * are the same as those inferred from the corresponding STRIPS task except
+ * for those skipped because of the variables, and that they are mutex groups
+ * in FDR.
+ */
+static void checkInferFDR(const pddl_fdr_t *fdr)
+{
+    static const struct {
+        pddl_bool_t maximal;
+        pddl_bool_t exactly_one;
+        pddl_bool_t goal;
+    } variants[] = {
+        { pddl_true, pddl_false, pddl_false },
+        { pddl_true, pddl_false, pddl_true },
+        { pddl_true, pddl_true, pddl_false },
+        { pddl_false, pddl_true, pddl_false },
+    };
+
+    // This preserves IDs of facts
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, fdr);
+    // pddlFAMGroupsInfer() requires normalized operators, but operators of FDR
+    // can have the same fact in their preconditions and effects
+    PDDL_STRIPS_OPS_FOR_EACH(&mg_strips.strips.op, op)
+        pddlStripsOpNormalize(op);
+    for (int vi = 0; vi < 4; ++vi){
+        pddl_famgroup_config_t cfg = PDDL_FAMGROUP_CONFIG_INIT;
+        cfg.maximal = variants[vi].maximal;
+        cfg.exactly_one = variants[vi].exactly_one;
+        cfg.goal = variants[vi].goal;
+
+        pddl_mgroups_t mg;
+        pddlMGroupsInitEmpty(&mg);
+        int ret = pddlFAMGroupsInferFDR(&mg, fdr, &cfg, &C.err);
+        assert(ret == 0);
+        for (int mi = 0; mi < mg.mgroup_size; ++mi){
+            assert(mg.mgroup[mi].is_fam_group);
+            assert(mg.mgroup[mi].is_exactly_one == cfg.exactly_one);
+        }
+
+        pddl_mgroups_t expected;
+        pddlMGroupsInitEmpty(&expected);
+        ret = pddlFAMGroupsInfer(&expected, &mg_strips.strips, &cfg, &C.err);
+        assert(ret == 0);
+        int num_expected = 0;
+        for (int mi = 0; mi < expected.mgroup_size; ++mi){
+            const pddl_mgroup_t *m = expected.mgroup + mi;
+            if (isSkippedByFDRVar(fdr, &m->mgroup, cfg.maximal)){
+                assert(!mgIsIn(&mg, m));
+            }else{
+                assert(mgIsIn(&mg, m));
+                ++num_expected;
+            }
+        }
+        assert(mg.mgroup_size == num_expected);
+        pddlMGroupsFree(&expected);
+
+        checkMGroupsFDR(&mg, fdr);
+        pddlMGroupsFree(&mg);
+    }
+    pddlMGStripsFree(&mg_strips);
+}
+
+/*
+ * Fam-groups inferred from FDR, and from its transition normal forms, are the
+ * same as those inferred from the corresponding STRIPS task, but without
+ * those already covered by the variables. In the second transition normal
+ * form, operators have prevail conditions copied to their effects.
+ */
+TEST_COND(famgroup_fdr, fdr, LP)
+{
+    checkInferFDR(&C.fdr);
+
+    const unsigned flags[2] = { 0, PDDL_FDR_TNF_PREVAIL_TO_EFF };
+    for (int i = 0; i < 2; ++i){
+        pddl_fdr_t tnf;
+        int ret = pddlFDRInitTransitionNormalForm(&tnf, &C.fdr, NULL, flags[i],
+                                                  &C.err);
+        assert(ret == 0);
+        checkInferFDR(&tnf);
+        pddlFDRFree(&tnf);
+    }
+}
+
+/** Asserts that pddlFAMGroupsInferFDR() fails without changing its output */
+static void checkInferFDRError(const pddl_fdr_t *fdr,
+                               const pddl_famgroup_config_t *cfg,
+                               const char *msg)
+{
+    pddl_mgroups_t mg;
+    pddlMGroupsInitEmpty(&mg);
+    int ret = pddlFAMGroupsInferFDR(&mg, fdr, cfg, &C.err);
+    assert(ret == -1);
+    assert(pddlErrIsSet(&C.err));
+    assert(strstr(pddlErrMsg(&C.err), msg) != NULL);
+    pddlErrClear(&C.err);
+    assert(mg.mgroup_size == 0);
+    pddlMGroupsFree(&mg);
+}
+
+/** Asserts that FDR has exactly the fam-groups EXPECTED, given as STRIPS
+ *  facts mapped to global IDs by ID. EXPECTED is terminated by NULL. */
+static void smallCheckFDR(const pddl_fdr_t *fdr,
+                          pddl_bool_t maximal,
+                          pddl_bool_t exactly_one,
+                          const int *id,
+                          const char * const *expected)
+{
+    pddl_famgroup_config_t cfg = PDDL_FAMGROUP_CONFIG_INIT;
+    cfg.maximal = maximal;
+    cfg.exactly_one = exactly_one;
+
+    pddl_mgroups_t mg;
+    pddlMGroupsInitEmpty(&mg);
+    int ret = pddlFAMGroupsInferFDR(&mg, fdr, &cfg, &C.err);
+    assert(ret == 0);
+
+    pddl_mgroups_t exp;
+    pddlMGroupsInitEmpty(&exp);
+    for (int i = 0; expected[i] != NULL; ++i){
+        PDDL_ISET(set);
+        for (const char *c = expected[i]; *c != '\0'; ++c)
+            pddlISetAdd(&set, id[*c - '0']);
+        pddlMGroupsAdd(&exp, &set);
+        pddlISetFree(&set);
+    }
+    assert(mg.mgroup_size == exp.mgroup_size);
+    assert(mgsContained(&mg, &exp));
+    pddlMGroupsFree(&exp);
+    pddlMGroupsFree(&mg);
+}
+
+/*
+ * Fam-groups of a small FDR task with the variables {0, 1} and {2, 3, 4}, and
+ * two operators: (0, 2) -> (1, 3), and 3 -> 4. The variables are also
+ * fam-groups, but they are not inferred.
+ *
+ * If the second operator sets 4 without any precondition, 4 does not belong
+ * to any fam-group anymore, and {2, 3} is skipped as a subset of a variable
+ * if only maximal fam-groups are inferred.
+ * Moreover, no fam-group with 2 or 3 is exactly-one, because the operator can
+ * delete any of them.
+ *
+ * Conditional effects and symmetries are not supported.
+ */
+TEST_ONCE(famgroup_fdr_small)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    pddl_strips_t strips;
+    smallInit(&strips, 5, "02");
+    smallSet(&strips.goal, "4");
+    smallAddOp(&strips, "02", "13", "02");
+    smallAddOp(&strips, "3", "4", "3");
+
+    pddl_mgroups_t vars;
+    pddlMGroupsInitEmpty(&vars);
+    PDDL_ISET(var01);
+    smallSet(&var01, "01");
+    pddlMGroupsAdd(&vars, &var01);
+    PDDL_ISET(var234);
+    smallSet(&var234, "234");
+    pddlMGroupsAdd(&vars, &var234);
+    pddlMGroupsSetExactlyOne(&vars, &strips);
+
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &strips);
+    pddlMutexPairsAddMGroups(&mutex, &vars);
+    pddl_fdr_config_t fdr_cfg = PDDL_FDR_CONFIG_INIT;
+    pddl_fdr_t fdr;
+    int ret = pddlFDRInitFromStrips(&fdr, &strips, &vars, &mutex, &fdr_cfg,
+                                    &C.err);
+    assert(ret == 0);
+    assert(fdr.var.var_size == 2);
+    assert(fdr.var.global_id_size == 5);
+    assert(fdr.op.op_size == 2);
+
+    // Global IDs of the STRIPS facts
+    int id[5];
+    for (int i = 0; i < 5; ++i){
+        assert(pddlISetSize(fdr.var.strips_id_to_val + i) == 1);
+        id[i] = pddlISetGet(fdr.var.strips_id_to_val + i, 0);
+    }
+
+    smallCheckFDR(&fdr, pddl_false, pddl_false, id,
+                  EXPECT("034", "12", "23", "03", "0", "2"));
+    smallCheckFDR(&fdr, pddl_true, pddl_false, id, EXPECT("034", "12"));
+    smallCheckFDR(&fdr, pddl_true, pddl_true, id, EXPECT("034", "12"));
+    smallCheckFDR(&fdr, pddl_false, pddl_true, id, EXPECT("034", "12"));
+    checkInferFDR(&fdr);
+
+    // An effect that is already in the precondition does not change anything
+    pddl_fdr_op_t *op = fdr.op.op[1];
+    const pddl_fdr_val_t *val0 = fdr.var.global_id_to_val[id[0]];
+    pddlFDRPartStateSet(&op->pre, val0->var_id, val0->val_id);
+    pddlFDRPartStateSet(&op->eff, val0->var_id, val0->val_id);
+    smallCheckFDR(&fdr, pddl_false, pddl_false, id,
+                  EXPECT("034", "12", "23", "03", "0", "2"));
+    checkInferFDR(&fdr);
+    pddlFDRPartStateUnset(&op->pre, val0->var_id);
+    pddlFDRPartStateUnset(&op->eff, val0->var_id);
+
+    // Remove the precondition of the operator 3 -> 4
+    assert(op->pre.fact_size == 1);
+    assert(op->eff.fact_size == 1);
+    op->pre.fact_size = 0;
+    smallCheckFDR(&fdr, pddl_false, pddl_false, id,
+                  EXPECT("03", "12", "23", "0", "2"));
+    smallCheckFDR(&fdr, pddl_true, pddl_false, id, EXPECT("03", "12"));
+    smallCheckFDR(&fdr, pddl_true, pddl_true, id, EXPECT_NONE);
+    smallCheckFDR(&fdr, pddl_false, pddl_true, id, EXPECT_NONE);
+    checkInferFDR(&fdr);
+
+    // Unsupported features
+    pddl_famgroup_config_t cfg = PDDL_FAMGROUP_CONFIG_INIT;
+    pddl_strips_sym_t sym;
+    PDDL_ZEROIZE(&sym);
+    cfg.sym = &sym;
+    checkInferFDRError(&fdr, &cfg, "Symmetries are not supported");
+    cfg.sym = NULL;
+    fdr.has_cond_eff = pddl_true;
+    checkInferFDRError(&fdr, &cfg, "conditional effects");
+
+    pddlISetFree(&var01);
+    pddlISetFree(&var234);
+    pddlFDRFree(&fdr);
+    pddlMutexPairsFree(&mutex);
+    pddlMGroupsFree(&vars);
+    pddlStripsFree(&strips);
+}
+
 
 TEST(h2mgroup, famgroup_all)
 {
