@@ -208,7 +208,7 @@ TEST(prune_strips_h2fwbw, prune_strips)
     pddlPruneStripsAddIrrPreHm(&prune);
     pddlPruneStripsAddFAMGroupDeadEnd(&prune);
     pddlPruneStripsAddH2FwBw(&prune, PDDL_HM_MUTEX_TASK_MG_STRIPS,
-                             pddl_true, pddl_false, -1);
+                             pddl_true, pddl_false, pddl_false, -1);
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddRmUselessDelEffs(&prune);
     pddlPruneStripsAddDedup(&prune);
@@ -314,7 +314,7 @@ static void addH2FwBwPipeline(pddl_prune_strips_t *prune)
     pddlPruneStripsAddIrrPreHm(prune);
     pddlPruneStripsAddFAMGroupDeadEnd(prune);
     pddlPruneStripsAddH2FwBw(prune, PDDL_HM_MUTEX_TASK_MG_STRIPS,
-                             pddl_true, pddl_false, -1);
+                             pddl_true, pddl_false, pddl_false, -1);
     pddlPruneStripsAddIrr(prune);
     pddlPruneStripsAddRmUselessDelEffs(prune);
     pddlPruneStripsAddDedup(prune);

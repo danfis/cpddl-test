@@ -95,7 +95,7 @@ Fact[96]:
   (used shot6 ingredient1)
   (used shot6 ingredient2)
   (used shot6 ingredient3)
-Op[418]:
+Op[348]:
   (clean-shaker left right shaker1), cost: 1
     pre: (empty shaker1) (handempty right) (holding left shaker1)
     add: (clean shaker1)
@@ -368,10 +368,6 @@ Op[418]:
     pre: (contains shaker1 cocktail5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
     add: (empty shaker1) (shaker-level shaker1 l0)
     del: (contains shaker1 cocktail5) (shaked shaker1) (shaker-level shaker1 l2)
-  (empty-shot left shot1 cocktail1), cost: 1
-    pre: (contains shot1 cocktail1) (holding left shot1)
-    add: (empty shot1)
-    del: (contains shot1 cocktail1)
   (empty-shot left shot1 ingredient1), cost: 1
     pre: (contains shot1 ingredient1) (holding left shot1)
     add: (empty shot1)
@@ -384,10 +380,6 @@ Op[418]:
     pre: (contains shot1 ingredient3) (holding left shot1)
     add: (empty shot1)
     del: (contains shot1 ingredient3)
-  (empty-shot left shot2 cocktail5), cost: 1
-    pre: (contains shot2 cocktail5) (holding left shot2)
-    add: (empty shot2)
-    del: (contains shot2 cocktail5)
   (empty-shot left shot2 ingredient1), cost: 1
     pre: (contains shot2 ingredient1) (holding left shot2)
     add: (empty shot2)
@@ -400,10 +392,6 @@ Op[418]:
     pre: (contains shot2 ingredient3) (holding left shot2)
     add: (empty shot2)
     del: (contains shot2 ingredient3)
-  (empty-shot left shot3 cocktail4), cost: 1
-    pre: (contains shot3 cocktail4) (holding left shot3)
-    add: (empty shot3)
-    del: (contains shot3 cocktail4)
   (empty-shot left shot3 ingredient1), cost: 1
     pre: (contains shot3 ingredient1) (holding left shot3)
     add: (empty shot3)
@@ -416,10 +404,6 @@ Op[418]:
     pre: (contains shot3 ingredient3) (holding left shot3)
     add: (empty shot3)
     del: (contains shot3 ingredient3)
-  (empty-shot left shot4 cocktail2), cost: 1
-    pre: (contains shot4 cocktail2) (holding left shot4)
-    add: (empty shot4)
-    del: (contains shot4 cocktail2)
   (empty-shot left shot4 ingredient1), cost: 1
     pre: (contains shot4 ingredient1) (holding left shot4)
     add: (empty shot4)
@@ -432,10 +416,6 @@ Op[418]:
     pre: (contains shot4 ingredient3) (holding left shot4)
     add: (empty shot4)
     del: (contains shot4 ingredient3)
-  (empty-shot left shot5 cocktail3), cost: 1
-    pre: (contains shot5 cocktail3) (holding left shot5)
-    add: (empty shot5)
-    del: (contains shot5 cocktail3)
   (empty-shot left shot5 ingredient1), cost: 1
     pre: (contains shot5 ingredient1) (holding left shot5)
     add: (empty shot5)
@@ -480,10 +460,6 @@ Op[418]:
     pre: (contains shot6 ingredient3) (holding left shot6)
     add: (empty shot6)
     del: (contains shot6 ingredient3)
-  (empty-shot right shot1 cocktail1), cost: 1
-    pre: (contains shot1 cocktail1) (holding right shot1)
-    add: (empty shot1)
-    del: (contains shot1 cocktail1)
   (empty-shot right shot1 ingredient1), cost: 1
     pre: (contains shot1 ingredient1) (holding right shot1)
     add: (empty shot1)
@@ -496,10 +472,6 @@ Op[418]:
     pre: (contains shot1 ingredient3) (holding right shot1)
     add: (empty shot1)
     del: (contains shot1 ingredient3)
-  (empty-shot right shot2 cocktail5), cost: 1
-    pre: (contains shot2 cocktail5) (holding right shot2)
-    add: (empty shot2)
-    del: (contains shot2 cocktail5)
   (empty-shot right shot2 ingredient1), cost: 1
     pre: (contains shot2 ingredient1) (holding right shot2)
     add: (empty shot2)
@@ -512,10 +484,6 @@ Op[418]:
     pre: (contains shot2 ingredient3) (holding right shot2)
     add: (empty shot2)
     del: (contains shot2 ingredient3)
-  (empty-shot right shot3 cocktail4), cost: 1
-    pre: (contains shot3 cocktail4) (holding right shot3)
-    add: (empty shot3)
-    del: (contains shot3 cocktail4)
   (empty-shot right shot3 ingredient1), cost: 1
     pre: (contains shot3 ingredient1) (holding right shot3)
     add: (empty shot3)
@@ -528,10 +496,6 @@ Op[418]:
     pre: (contains shot3 ingredient3) (holding right shot3)
     add: (empty shot3)
     del: (contains shot3 ingredient3)
-  (empty-shot right shot4 cocktail2), cost: 1
-    pre: (contains shot4 cocktail2) (holding right shot4)
-    add: (empty shot4)
-    del: (contains shot4 cocktail2)
   (empty-shot right shot4 ingredient1), cost: 1
     pre: (contains shot4 ingredient1) (holding right shot4)
     add: (empty shot4)
@@ -544,10 +508,6 @@ Op[418]:
     pre: (contains shot4 ingredient3) (holding right shot4)
     add: (empty shot4)
     del: (contains shot4 ingredient3)
-  (empty-shot right shot5 cocktail3), cost: 1
-    pre: (contains shot5 cocktail3) (holding right shot5)
-    add: (empty shot5)
-    del: (contains shot5 cocktail3)
   (empty-shot right shot5 ingredient1), cost: 1
     pre: (contains shot5 ingredient1) (holding right shot5)
     add: (empty shot5)
@@ -1008,86 +968,6 @@ Op[418]:
     pre: (clean shot6) (contains shaker1 cocktail5) (empty shot6) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
     add: (contains shot6 cocktail5) (shaker-level shaker1 l1)
     del: (clean shot6) (empty shot6) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot1 left shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient1) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot1 left shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient1) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot1 right shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient1) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot1 right shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient1) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot2 left shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient1) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot2 left shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient1) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot2 right shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient1) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot2 right shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient1) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot3 left shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient1) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot3 left shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient1) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot3 right shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient1) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot3 right shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient1) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot4 left shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient1) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot4 left shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient1) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot4 right shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient1) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot4 right shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient1) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot5 left shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient1) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot5 left shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient1) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient1 shot5 right shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient1) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient1) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient1 shot5 right shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient1) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient1) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
   (pour-shaker-to-shot ingredient1 shot6 left shaker1 l1 l0), cost: 1
     pre: (clean shot6) (contains shaker1 ingredient1) (empty shot6) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
     add: (contains shot6 ingredient1) (shaker-level shaker1 l0)
@@ -1104,86 +984,6 @@ Op[418]:
     pre: (clean shot6) (contains shaker1 ingredient1) (empty shot6) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
     add: (contains shot6 ingredient1) (shaker-level shaker1 l1)
     del: (clean shot6) (empty shot6) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot1 left shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient2) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot1 left shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient2) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot1 right shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient2) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot1 right shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient2) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot2 left shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient2) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot2 left shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient2) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot2 right shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient2) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot2 right shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient2) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot3 left shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient2) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot3 left shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient2) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot3 right shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient2) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot3 right shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient2) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot4 left shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient2) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot4 left shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient2) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot4 right shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient2) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot4 right shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient2) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot5 left shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient2) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot5 left shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient2) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient2 shot5 right shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient2) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient2) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient2 shot5 right shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient2) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient2) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
   (pour-shaker-to-shot ingredient2 shot6 left shaker1 l1 l0), cost: 1
     pre: (clean shot6) (contains shaker1 ingredient2) (empty shot6) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
     add: (contains shot6 ingredient2) (shaker-level shaker1 l0)
@@ -1200,86 +1000,6 @@ Op[418]:
     pre: (clean shot6) (contains shaker1 ingredient2) (empty shot6) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
     add: (contains shot6 ingredient2) (shaker-level shaker1 l1)
     del: (clean shot6) (empty shot6) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot1 left shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient3) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot1 left shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient3) (empty shot1) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot1 right shaker1 l1 l0), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient3) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot1 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot1 right shaker1 l2 l1), cost: 1
-    pre: (clean shot1) (contains shaker1 ingredient3) (empty shot1) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot1 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot1) (empty shot1) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot2 left shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient3) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot2 left shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient3) (empty shot2) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot2 right shaker1 l1 l0), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient3) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot2 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot2 right shaker1 l2 l1), cost: 1
-    pre: (clean shot2) (contains shaker1 ingredient3) (empty shot2) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot2 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot2) (empty shot2) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot3 left shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient3) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot3 left shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient3) (empty shot3) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot3 right shaker1 l1 l0), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient3) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot3 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot3 right shaker1 l2 l1), cost: 1
-    pre: (clean shot3) (contains shaker1 ingredient3) (empty shot3) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot3 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot3) (empty shot3) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot4 left shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient3) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot4 left shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient3) (empty shot4) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot4 right shaker1 l1 l0), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient3) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot4 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot4 right shaker1 l2 l1), cost: 1
-    pre: (clean shot4) (contains shaker1 ingredient3) (empty shot4) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot4 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot4) (empty shot4) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot5 left shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient3) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot5 left shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient3) (empty shot5) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
-  (pour-shaker-to-shot ingredient3 shot5 right shaker1 l1 l0), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient3) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l1)
-    add: (contains shot5 ingredient3) (shaker-level shaker1 l0)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l1)
-  (pour-shaker-to-shot ingredient3 shot5 right shaker1 l2 l1), cost: 1
-    pre: (clean shot5) (contains shaker1 ingredient3) (empty shot5) (holding right shaker1) (shaked shaker1) (shaker-level shaker1 l2)
-    add: (contains shot5 ingredient3) (shaker-level shaker1 l1)
-    del: (clean shot5) (empty shot5) (shaker-level shaker1 l2)
   (pour-shaker-to-shot ingredient3 shot6 left shaker1 l1 l0), cost: 1
     pre: (clean shot6) (contains shaker1 ingredient3) (empty shot6) (holding left shaker1) (shaked shaker1) (shaker-level shaker1 l1)
     add: (contains shot6 ingredient3) (shaker-level shaker1 l0)
