@@ -55,6 +55,7 @@ static int mgsContained(const pddl_mgroups_t *mgs, const pddl_mgroups_t *c)
 
 static pddl_mgroups_t mg_fd;
 static pddl_mgroups_t mg_max;
+static pddl_mgroups_t mg_max_exactly_one;
 static pddl_mgroups_t mg_all;
 static pddl_mgroups_t mg_h2;
 
@@ -229,6 +230,207 @@ TEST_COND(famgroup_all_sym, famgroup_all, LP BLISS)
     assert(mgsContained(&mg_all, &mg));
     pddlMGroupsFree(&mg);
     pddlStripsSymFree(&sym);
+}
+
+
+/**
+ * Infers exactly-one fam-groups of STRIPS into the (empty) set MG, and
+ * asserts that all of them are correct. MG is sorted at the end.
+ */
+static void inferExactlyOne(pddl_mgroups_t *mg,
+                            const pddl_strips_t *strips,
+                            pddl_bool_t maximal,
+                            const pddl_strips_sym_t *sym)
+{
+    pddl_famgroup_config_t cfg = PDDL_FAMGROUP_CONFIG_INIT;
+    assert(!cfg.exactly_one);
+    cfg.maximal = maximal;
+    cfg.exactly_one = pddl_true;
+    cfg.sym = sym;
+
+    int ret = pddlFAMGroupsInfer(mg, strips, &cfg, &C.err);
+    assert(ret == 0);
+    for (int mi = 0; mi < mg->mgroup_size; ++mi){
+        const pddl_mgroup_t *m = mg->mgroup + mi;
+        assert(m->is_fam_group);
+        assert(m->is_exactly_one);
+        assert(pddlISetIntersectionSize(&m->mgroup, &strips->init) == 1);
+        assert(pddlStripsIsFAMGroup(strips, &m->mgroup));
+        assert(pddlStripsIsExactlyOneMGroup(strips, &m->mgroup));
+    }
+    pddlMGroupsSortUniq(mg);
+}
+
+/*
+ * Maximal exactly-one fam-groups cover all maximal fam-groups that are
+ * exactly-one, and each of them is a subset of some maximal fam-group.
+ */
+TEST_COND(famgroup_exactly_one_max, famgroup_maximal, LP)
+{
+    pddlMGroupsInitEmpty(&mg_max_exactly_one);
+    inferExactlyOne(&mg_max_exactly_one, &C.strips, pddl_true, NULL);
+
+    for (int mi = 0; mi < mg_max.mgroup_size; ++mi){
+        const pddl_mgroup_t *m = mg_max.mgroup + mi;
+        if (pddlStripsIsExactlyOneMGroup(&C.strips, &m->mgroup))
+            assert(mgIsSubset(&mg_max_exactly_one, m));
+    }
+    assert(mgsCovered(&mg_max, &mg_max_exactly_one));
+}
+
+TEST_TEAR_DOWN(famgroup_exactly_one_max)
+{
+    pddlMGroupsFree(&mg_max_exactly_one);
+}
+
+/*
+ * Symmetries do not change the set of maximal exactly-one fam-groups.
+ */
+TEST_COND(famgroup_exactly_one_max_sym, famgroup_exactly_one_max, LP BLISS)
+{
+    pddl_strips_sym_t sym;
+    int ret = pddlStripsSymInitPDG(&sym, &C.strips, &C.err);
+    assert(ret == 0);
+
+    pddl_mgroups_t mg;
+    pddlMGroupsInitEmpty(&mg);
+    inferExactlyOne(&mg, &C.strips, pddl_true, &sym);
+    assert(mgsContained(&mg, &mg_max_exactly_one));
+    assert(mgsContained(&mg_max_exactly_one, &mg));
+    pddlMGroupsFree(&mg);
+    pddlStripsSymFree(&sym);
+}
+
+/*
+ * Without the restriction to maximal fam-groups, the inferred exactly-one
+ * fam-groups are exactly those fam-groups that are exactly-one.
+ */
+TEST_COND(famgroup_exactly_one_all, famgroup_all, LP)
+{
+    pddl_mgroups_t mg;
+    pddlMGroupsInitEmpty(&mg);
+    inferExactlyOne(&mg, &C.strips, pddl_false, NULL);
+
+    assert(mgsContained(&mg_all, &mg));
+    for (int mi = 0; mi < mg_all.mgroup_size; ++mi){
+        const pddl_mgroup_t *m = mg_all.mgroup + mi;
+        if (pddlStripsIsExactlyOneMGroup(&C.strips, &m->mgroup))
+            assert(mgIsIn(&mg, m));
+    }
+    pddlMGroupsFree(&mg);
+}
+
+static void addOp(pddl_strips_t *strips,
+                  const pddl_iset_t *pre,
+                  const pddl_iset_t *add_eff,
+                  const pddl_iset_t *del_eff)
+{
+    pddl_strips_op_t op;
+    pddlStripsOpInit(&op);
+    op.name = PDDL_STRDUP("op");
+    op.cost = 1;
+    pddlISetUnion(&op.pre, pre);
+    pddlISetUnion(&op.add_eff, add_eff);
+    pddlISetUnion(&op.del_eff, del_eff);
+    pddlStripsOpsAdd(&strips->op, &op);
+    pddlStripsOpFree(&op);
+}
+
+/*
+ * Exactly-one fam-groups of a small task with the initial state {0, 4}:
+ * - facts 0, 1, 2 form a cycle, where the operator 0 -> 1 also deletes 2
+ *   without having it in its precondition, i.e., it deletes two facts from
+ *   the group, but adds only one;
+ * - fact 3 is never true, so {3} is a fam-group that is not exactly-one;
+ * - fact 4 can be deleted without any replacement.
+ * Mutex groups that are already in the input set are not changed.
+ */
+TEST_ONCE(famgroup_exactly_one_small)
+{
+    if (!pddlLPSolverAvailable(PDDL_LP_DEFAULT))
+        return;
+
+    pddl_strips_t strips;
+    pddlStripsInit(&strips);
+    for (int i = 0; i < 5; ++i){
+        pddl_fact_t fact;
+        pddlFactInit(&fact);
+        fact.name = (char *[]){ "f0", "f1", "f2", "f3", "f4" }[i];
+        int id = pddlFactsAdd(&strips.fact, &fact);
+        assert(id == i);
+    }
+    PDDL_ISET(empty);
+    PDDL_ISET(f0);
+    PDDL_ISET(f1);
+    PDDL_ISET(f2);
+    PDDL_ISET(f4);
+    PDDL_ISET(f02);
+    PDDL_ISET(f012);
+    PDDL_ISET(f0123);
+    pddlISetAdd(&f0, 0);
+    pddlISetAdd(&f1, 1);
+    pddlISetAdd(&f2, 2);
+    pddlISetAdd(&f4, 4);
+    pddlISetUnion(&f02, &f0);
+    pddlISetUnion(&f02, &f2);
+    pddlISetUnion(&f012, &f02);
+    pddlISetUnion(&f012, &f1);
+    pddlISetUnion(&f0123, &f012);
+    pddlISetAdd(&f0123, 3);
+
+    pddlISetUnion(&strips.init, &f0);
+    pddlISetUnion(&strips.init, &f4);
+    pddlISetAdd(&strips.goal, 1);
+    addOp(&strips, &f0, &f1, &f02);
+    addOp(&strips, &f1, &f2, &f1);
+    addOp(&strips, &f2, &f0, &f2);
+    addOp(&strips, &f4, &empty, &f4);
+
+    // All fam-groups: {0,1,2,3}, {0,1,2}, {3,4}, {3}, {4}
+    pddl_mgroups_t mg;
+    pddlMGroupsInitEmpty(&mg);
+    int ret = pddlFAMGroupsInferAll(&mg, &strips, &C.err);
+    assert(ret == 0);
+    assert(mg.mgroup_size == 5);
+    pddlMGroupsFree(&mg);
+
+    pddlMGroupsInitEmpty(&mg);
+    inferExactlyOne(&mg, &strips, pddl_false, NULL);
+    assert(mg.mgroup_size == 2);
+    assert(pddlISetEq(&mg.mgroup[0].mgroup, &f0123)
+            || pddlISetEq(&mg.mgroup[1].mgroup, &f0123));
+    assert(pddlISetEq(&mg.mgroup[0].mgroup, &f012)
+            || pddlISetEq(&mg.mgroup[1].mgroup, &f012));
+    pddlMGroupsFree(&mg);
+
+    pddlMGroupsInitEmpty(&mg);
+    inferExactlyOne(&mg, &strips, pddl_true, NULL);
+    assert(mg.mgroup_size == 1);
+    assert(pddlISetEq(&mg.mgroup[0].mgroup, &f0123));
+    pddlMGroupsFree(&mg);
+
+    pddlMGroupsInitEmpty(&mg);
+    pddlMGroupsAdd(&mg, &f4);
+    pddl_famgroup_config_t cfg = PDDL_FAMGROUP_CONFIG_INIT;
+    cfg.exactly_one = pddl_true;
+    ret = pddlFAMGroupsInfer(&mg, &strips, &cfg, &C.err);
+    assert(ret == 0);
+    assert(mg.mgroup_size == 2);
+    assert(pddlISetEq(&mg.mgroup[0].mgroup, &f4));
+    assert(!mg.mgroup[0].is_exactly_one);
+    assert(pddlISetEq(&mg.mgroup[1].mgroup, &f0123));
+    assert(mg.mgroup[1].is_exactly_one);
+    pddlMGroupsFree(&mg);
+
+    pddlISetFree(&empty);
+    pddlISetFree(&f0);
+    pddlISetFree(&f1);
+    pddlISetFree(&f2);
+    pddlISetFree(&f4);
+    pddlISetFree(&f02);
+    pddlISetFree(&f012);
+    pddlISetFree(&f0123);
+    pddlStripsFree(&strips);
 }
 
 
