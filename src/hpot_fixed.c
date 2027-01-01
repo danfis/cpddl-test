@@ -49,10 +49,22 @@ static void loadTask(task_t *t, const char *domain_fn, const char *problem_fn)
     pddlMGroupsSetGoal(&t->mg, &t->strips);
 
     pddlMutexPairsInitStrips(&t->mutex, &t->strips);
+    pddl_mutex_pairs_t fw_mutex;
+    pddlMutexPairsInitStrips(&fw_mutex, &t->strips);
     PDDL_ISET(rm_fact);
     PDDL_ISET(rm_op);
-    ret = pddlH2FwBwMutexFactsOps(&t->strips, &t->mg, &t->mutex, &rm_fact,
-                                  &rm_op, &C.err);
+    pddl_hm_mutex_config_t hm_cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    hm_cfg.m = 2;
+    hm_cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    hm_cfg.strips = &t->strips;
+    hm_cfg.mgroups = &t->mg;
+    hm_cfg.mutex_pairs = &t->mutex;
+    pddl_hm_mutex_result_t hm_res = PDDL_HM_MUTEX_RESULT_INIT;
+    hm_res.mutex_pairs = &t->mutex;
+    hm_res.fw_unreachable_pairs = &fw_mutex;
+    hm_res.unreachable_facts = &rm_fact;
+    hm_res.unreachable_ops = &rm_op;
+    ret = pddlHm(&hm_cfg, &hm_res, &C.err);
     assert(ret == 0);
     if (pddlISetSize(&rm_fact) > 0 || pddlISetSize(&rm_op) > 0){
         pddlStripsReduce(&t->strips, &rm_fact, &rm_op);
@@ -61,11 +73,14 @@ static void loadTask(task_t *t, const char *domain_fn, const char *problem_fn)
             pddlMGroupsSetExactlyOne(&t->mg, &t->strips);
             pddlMGroupsSetGoal(&t->mg, &t->strips);
             pddlMutexPairsReduce(&t->mutex, &rm_fact);
+            pddlMutexPairsReduce(&fw_mutex, &rm_fact);
         }
     }
     pddlISetFree(&rm_fact);
     pddlISetFree(&rm_op);
-    pddlStripsRemoveUselessDelEffs(&t->strips, &t->mutex, NULL, &C.err);
+    // Mutexes from the backward direction must not be used here
+    pddlStripsRemoveUselessDelEffs(&t->strips, &fw_mutex, NULL, &C.err);
+    pddlMutexPairsFree(&fw_mutex);
     assert(t->strips.op.op_size > 0);
 
     pddl_mutex_pairs_t mg_mutex;

@@ -433,16 +433,42 @@ TEST(strips_cocoa, lmg)
         pddlStripsPrintDebug(&C.strips, stdout);
 }
 
+/** Runs h^2 fw/bw. MUTEX is used on both input and output, FW_MUTEX is extended
+ *  with mutexes found in the forward direction only. */
+static void h2FwBw(const pddl_strips_t *strips,
+                   const pddl_mgroups_t *mgroups,
+                   pddl_mutex_pairs_t *mutex,
+                   pddl_mutex_pairs_t *fw_mutex,
+                   pddl_iset_t *unreachable_fact,
+                   pddl_iset_t *unreachable_op)
+{
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg.m = 2;
+    cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
+    cfg.strips = strips;
+    cfg.mgroups = mgroups;
+    cfg.mutex_pairs = mutex;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.mutex_pairs = mutex;
+    res.fw_unreachable_pairs = fw_mutex;
+    res.unreachable_facts = unreachable_fact;
+    res.unreachable_ops = unreachable_op;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+}
+
 TEST(strips_pruned, strips)
 {
+    pddl_mutex_pairs_t fw_mutex;
+    pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
     pddlMutexPairsInitStrips(&C.mutex, &C.strips);
     C.mutex_set = 1;
 
     PDDL_ISET(rm_fact);
     PDDL_ISET(rm_op);
-    int ret = pddlH2FwBwMutexFactsOps(&C.strips, &C.mg, &C.mutex, &rm_fact,
-                                      &rm_op, &C.err);
-    assert(ret == 0);
+    h2FwBw(&C.strips, &C.mg, &C.mutex, &fw_mutex, &rm_fact, &rm_op);
 
     if (pddlISetSize(&rm_fact) > 0 || pddlISetSize(&rm_op) > 0){
         pddlStripsReduce(&C.strips, &rm_fact, &rm_op);
@@ -451,12 +477,15 @@ TEST(strips_pruned, strips)
             pddlMGroupsSetExactlyOne(&C.mg, &C.strips);
             pddlMGroupsSetGoal(&C.mg, &C.strips);
             pddlMutexPairsReduce(&C.mutex, &rm_fact);
+            pddlMutexPairsReduce(&fw_mutex, &rm_fact);
         }
     }
     pddlISetFree(&rm_fact);
     pddlISetFree(&rm_op);
 
-    pddlStripsRemoveUselessDelEffs(&C.strips, &C.mutex, NULL, &C.err);
+    // Mutexes from the backward direction must not be used here
+    pddlStripsRemoveUselessDelEffs(&C.strips, &fw_mutex, NULL, &C.err);
+    pddlMutexPairsFree(&fw_mutex);
 
     if (C.strips.op.op_size == 0){
         pddlStripsMakeUnsolvable(&C.strips);
@@ -487,28 +516,29 @@ TEST(strips_useless_del_effs, strips)
     pddl_strips_t strips;
     pddlStripsInitCopy(&strips, &C.strips);
 
-    pddl_mutex_pairs_t mutex;
+    pddl_mutex_pairs_t mutex, fw_mutex;
     pddlMutexPairsInitStrips(&mutex, &strips);
+    pddlMutexPairsInitStrips(&fw_mutex, &strips);
 
     PDDL_ISET(rm_fact);
     PDDL_ISET(rm_op);
-    int ret = pddlH2FwBwMutexFactsOps(&strips, &C.mg, &mutex, &rm_fact,
-                                      &rm_op, &C.err);
-    assert(ret == 0);
+    h2FwBw(&strips, &C.mg, &mutex, &fw_mutex, &rm_fact, &rm_op);
 
     if (pddlISetSize(&rm_fact) > 0 || pddlISetSize(&rm_op) > 0)
         pddlStripsReduce(&strips, &rm_fact, &rm_op);
+    pddlMutexPairsReduce(&fw_mutex, &rm_fact);
     pddlISetFree(&rm_fact);
     pddlISetFree(&rm_op);
 
     PDDL_ISET(changed_op);
-    pddlStripsRemoveUselessDelEffs(&strips, &mutex, NULL, &C.err);
+    pddlStripsRemoveUselessDelEffs(&strips, &fw_mutex, NULL, &C.err);
 
     PDDL_ISET_FOR_EACH(&changed_op, op)
         printf("(%s)\n", strips.op.op[op]->name);
     pddlISetFree(&changed_op);
 
     pddlMutexPairsFree(&mutex);
+    pddlMutexPairsFree(&fw_mutex);
     pddlStripsFree(&strips);
 }
 

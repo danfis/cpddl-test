@@ -412,7 +412,7 @@ TEST_ONCE(disamb_task_ex_mg_strips)
     for (int i = 0; i < 3; ++i){
         PDDL_ISET(mg);
         exSet(&mg, mgroups[i]);
-        pddlMGroupsAdd(&mg_strips.mg, &mg)->is_exactly_one = pddl_true;
+        pddlMGroupsAdd(&mg_strips.mg, &mg)->is_fw_exactly_one = pddl_true;
         pddlISetFree(&mg);
     }
 

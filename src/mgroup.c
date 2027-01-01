@@ -254,13 +254,16 @@ static void inferExactlyOne(pddl_mgroups_t *mg,
     for (int mi = 0; mi < orig.mgroup_size; ++mi){
         const pddl_mgroup_t *m = mg->mgroup + mi;
         assert(pddlISetEq(&m->mgroup, &orig.mgroup[mi].mgroup));
-        assert(m->is_exactly_one == orig.mgroup[mi].is_exactly_one);
+        assert(m->is_fw_exactly_one == orig.mgroup[mi].is_fw_exactly_one);
+        assert(m->is_alive_exactly_one
+                == orig.mgroup[mi].is_alive_exactly_one);
         assert(m->is_fam_group == orig.mgroup[mi].is_fam_group);
     }
     for (int mi = orig.mgroup_size; mi < mg->mgroup_size; ++mi){
         const pddl_mgroup_t *m = mg->mgroup + mi;
         assert(m->is_fam_group);
-        assert(m->is_exactly_one);
+        assert(m->is_fw_exactly_one);
+        assert(m->is_alive_exactly_one);
         assert(pddlISetIntersectionSize(&m->mgroup, &strips->init) == 1);
         assert(pddlStripsIsFAMGroup(strips, &m->mgroup));
         assert(pddlStripsIsExactlyOneMGroup(strips, &m->mgroup));
@@ -312,7 +315,7 @@ static void checkExactlyOneLifted(const pddl_mgroups_t *all,
         pddl_bool_t skipped = pddl_false;
         for (int mi = 0; mi < init_size; ++mi){
             const pddl_mgroup_t *m = mg.mgroup + mi;
-            if (!m->is_exactly_one)
+            if (!m->is_fw_exactly_one)
                 continue;
             if ((maximal && pddlISetIsSubset(a, &m->mgroup))
                     || (!maximal && pddlISetIsSubset(&m->mgroup, a))){
@@ -494,7 +497,7 @@ static void smallCheck(const pddl_strips_t *strips,
     if (input != NULL){
         PDDL_ISET(set);
         smallSet(&set, input);
-        pddlMGroupsAdd(&mg, &set)->is_exactly_one = input_exactly_one;
+        pddlMGroupsAdd(&mg, &set)->is_fw_exactly_one = input_exactly_one;
         pddlISetFree(&set);
     }
     int mi = mg.mgroup_size;
@@ -614,7 +617,7 @@ static void checkMGroupsInFDRState(const pddl_mgroups_t *mg,
         const pddl_mgroup_t *m = mg->mgroup + mi;
         int size = pddlISetIntersectionSize(&m->mgroup, &facts);
         assert(size <= 1);
-        assert(!m->is_exactly_one || size == 1);
+        assert(!m->is_fw_exactly_one || size == 1);
     }
     pddlISetFree(&facts);
 }
@@ -708,7 +711,7 @@ static void checkInferFDR(const pddl_fdr_t *fdr)
         assert(ret == 0);
         for (int mi = 0; mi < mg.mgroup_size; ++mi){
             assert(mg.mgroup[mi].is_fam_group);
-            assert(mg.mgroup[mi].is_exactly_one == cfg.exactly_one);
+            assert(mg.mgroup[mi].is_fw_exactly_one == cfg.exactly_one);
         }
 
         pddl_mgroups_t expected;
@@ -952,4 +955,73 @@ TEST(h3mgroup, h2mgroup)
     pddlMGroupsFree(&mgs);
 
     pddlMutexPairsFree(&h3);
+}
+
+static pddl_mgroup_t *smallAddMGroup(pddl_mgroups_t *mgs, const char *facts)
+{
+    PDDL_ISET(set);
+    smallSet(&set, facts);
+    pddl_mgroup_t *mg = pddlMGroupsAdd(mgs, &set);
+    pddlISetFree(&set);
+    return mg;
+}
+
+/*
+ * pddlMGroupsSetExactlyOne() sets both flags of hand-made mutex groups no
+ * matter whether pddlMGroupsSetGoal() was called before, it resets them if they
+ * are not true anymore, and pddlMGroupsInitCopy() copies all flags.
+ */
+TEST_ONCE(mgroup_exactly_one_flags)
+{
+    // f0 -> f1, and the facts 2, 4, and 6 can be deleted
+    pddl_strips_t strips;
+    smallInit(&strips, 8, "0246");
+    smallSet(&strips.goal, "37");
+    smallAddOp(&strips, "0", "1", "0");
+    smallAddOp(&strips, "246", "", "246");
+
+    for (int goal_first = 0; goal_first < 2; ++goal_first){
+        pddl_mgroups_t mgs;
+        pddlMGroupsInitEmpty(&mgs);
+        // exactly-one in the forward direction
+        smallAddMGroup(&mgs, "01")->is_fam_group = pddl_true;
+        // fam-group with a goal fact
+        smallAddMGroup(&mgs, "23")->is_fam_group = pddl_true;
+        // fam-group without a goal fact
+        smallAddMGroup(&mgs, "45")->is_fam_group = pddl_true;
+        // has a goal fact, but it is not known to be a fam-group
+        smallAddMGroup(&mgs, "67");
+        // These must be reset
+        mgs.mgroup[3].is_fw_exactly_one = pddl_true;
+        mgs.mgroup[3].is_alive_exactly_one = pddl_true;
+
+        if (goal_first)
+            pddlMGroupsSetGoal(&mgs, &strips);
+        int num = pddlMGroupsSetExactlyOne(&mgs, &strips);
+        assert(num == 1);
+        assert(pddlMGroupsNumFwExactlyOne(&mgs) == 1);
+        if (!goal_first)
+            pddlMGroupsSetGoal(&mgs, &strips);
+
+        static const pddl_bool_t fw[4] = { 1, 0, 0, 0 };
+        static const pddl_bool_t alive[4] = { 1, 1, 0, 0 };
+        static const pddl_bool_t fam[4] = { 1, 1, 1, 0 };
+        static const pddl_bool_t goal[4] = { 0, 1, 0, 1 };
+        pddl_mgroups_t copy;
+        pddlMGroupsInitCopy(&copy, &mgs);
+        const pddl_mgroups_t *check[2] = { &mgs, &copy };
+        for (int i = 0; i < 2; ++i){
+            assert(check[i]->mgroup_size == 4);
+            for (int mi = 0; mi < 4; ++mi){
+                const pddl_mgroup_t *mg = check[i]->mgroup + mi;
+                assert(mg->is_fw_exactly_one == fw[mi]);
+                assert(mg->is_alive_exactly_one == alive[mi]);
+                assert(mg->is_fam_group == fam[mi]);
+                assert(mg->is_goal == goal[mi]);
+            }
+        }
+        pddlMGroupsFree(&copy);
+        pddlMGroupsFree(&mgs);
+    }
+    pddlStripsFree(&strips);
 }

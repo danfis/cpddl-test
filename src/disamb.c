@@ -443,27 +443,30 @@ static void exSet(pddl_iset_t *set, const char *facts)
 }
 
 /** Initializes the disambiguation of a hand-made example.
- *  exactly_one and other are space-separated lists of mutex groups that are
- *  and are not exactly-one, respectively. mutex is a space-separated list of
- *  mutex pairs. Sets of facts are in the format of exSet(). */
-static void exInit(pddl_disamb_t *dis,
-                   int fact_size,
-                   const char *exactly_one,
-                   const char *other,
-                   const char *mutex)
+ *  exactly_one, alive_exactly_one, and other are space-separated lists of mutex
+ *  groups that are exactly-one in all reachable states, only in alive states,
+ *  and that are not exactly-one, respectively. mutex is a space-separated list
+ *  of mutex pairs. Sets of facts are in the format of exSet(). */
+static void exInitAlive(pddl_disamb_t *dis,
+                        int fact_size,
+                        const char *exactly_one,
+                        const char *alive_exactly_one,
+                        const char *other,
+                        const char *mutex)
 {
     char buf[128];
     pddl_mgroups_t mgs;
     pddlMGroupsInitEmpty(&mgs);
-    const char *groups[2] = { exactly_one, other };
-    for (int i = 0; i < 2; ++i){
+    const char *groups[3] = { exactly_one, alive_exactly_one, other };
+    for (int i = 0; i < 3; ++i){
         assert(strlen(groups[i]) < sizeof(buf));
         strcpy(buf, groups[i]);
         for (char *t = strtok(buf, " "); t != NULL; t = strtok(NULL, " ")){
             PDDL_ISET(set);
             exSet(&set, t);
             pddl_mgroup_t *mg = pddlMGroupsAdd(&mgs, &set);
-            mg->is_exactly_one = (i == 0);
+            mg->is_fw_exactly_one = (i == 0);
+            mg->is_alive_exactly_one = (i <= 1);
             pddlISetFree(&set);
         }
     }
@@ -488,6 +491,17 @@ static void exInit(pddl_disamb_t *dis,
     assert(ret == 0);
     pddlMutexPairsFree(&mx);
     pddlMGroupsFree(&mgs);
+}
+
+/** Same as exInitAlive() but without mutex groups that are exactly-one only in
+ *  alive states. */
+static void exInit(pddl_disamb_t *dis,
+                   int fact_size,
+                   const char *exactly_one,
+                   const char *other,
+                   const char *mutex)
+{
+    exInitAlive(dis, fact_size, exactly_one, "", other, mutex);
 }
 
 /** Checks that ss contains exactly the sets described by the
@@ -522,6 +536,7 @@ struct ex_input {
     /** .ps_false_if_mutex_with, not used if NULL */
     const char *ps_false_if_mutex_with;
     pddl_bool_t only_disjoint_mgroups;
+    pddl_bool_t only_fw_mgroups;
     /** If true, no mutex group is selected */
     pddl_bool_t select_no_mgroup;
 };
@@ -580,6 +595,7 @@ static void exCheckVariant(pddl_disamb_t *dis,
         .alg = alg,
         .mgroup_select_using_facts = (input.select_no_mgroup ? &empty : NULL),
         .only_disjoint_mgroups = input.only_disjoint_mgroups,
+        .only_fw_mgroups = input.only_fw_mgroups,
         .only_nontrivial = only_nontrivial,
     };
     PDDL_ISET(implied);
@@ -694,6 +710,7 @@ static void disambNontrivialEx(pddl_disamb_alg_t alg)
     // {0, 1, 2} is reduced to {1, 2}, which is also a mutex group that is not
     // reduced. The set is still a non-trivial disambiguation of {0, 1, 2}.
     exInit(&dis, 5, "012 12 34", "", "03");
+    assert(!pddlDisambHasAliveOnlyMGroup(&dis));
     exCheck(&dis, alg,
             (struct ex_input){ .ps = "3" },
             (struct ex_expected){
@@ -1089,6 +1106,105 @@ TEST_ONCE(disamb_false_if_mutex_ex)
 TEST_COND(disamb_false_if_mutex_ex_min, disamb_false_if_mutex_ex, CADICAL)
 {
     disambFalseIfMutexEx(PDDL_DISAMB_MINIMAL);
+}
+
+static void disambOnlyFwEx(pddl_disamb_alg_t alg)
+{
+    // Same as disambFalseIfMutexEx(), but {0, 1, 2} is exactly-one only in
+    // alive states
+    pddl_disamb_t dis;
+    exInitAlive(&dis, 7, "34 56", "012", "", "05 16 23");
+    assert(pddlDisambHasAliveOnlyMGroup(&dis));
+
+    // By default, {0, 1, 2} is used as any other exactly-one mutex group
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "5",
+                               .ps_false_if_mutex_with = "6",
+                               .only_disjoint_mgroups = pddl_true },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "24",
+                .dead = "013",
+                .disamb = "2 4",
+                .disamb_nontrivial = "2 4" });
+    // Nothing can be found without it
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "5",
+                               .ps_false_if_mutex_with = "6",
+                               .only_disjoint_mgroups = pddl_true,
+                               .only_fw_mgroups = pddl_true },
+            (struct ex_expected){
+                .implied = "",
+                .dead = "",
+                .disamb = "34",
+                .disamb_nontrivial = "" });
+
+    // The fact 1 is mutex with 6, so it is assumed to be false, but only if
+    // {0, 1, 2} is allowed to be used
+    exCheckDead(&dis, alg,
+                (struct ex_input){ .ps = "1", .ps_false_if_mutex_with = "6" },
+                "0123456");
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "1",
+                               .ps_false_if_mutex_with = "6",
+                               .only_fw_mgroups = pddl_true },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "5",
+                .dead = "6",
+                .disamb = "34 5",
+                .disamb_nontrivial = "5" });
+    pddlDisambFree(&dis);
+
+    // All mutex groups are exactly-one only in alive states
+    exInitAlive(&dis, 5, "", "012 34", "", "03 13");
+    assert(pddlDisambHasAliveOnlyMGroup(&dis));
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "3" },
+            (struct ex_expected){
+                .disambiguated = pddl_true,
+                .implied = "23",
+                .dead = "014",
+                .disamb = "2 3",
+                .disamb_nontrivial = "2 3" });
+    exCheck(&dis, alg,
+            (struct ex_input){ .ps = "3", .only_fw_mgroups = pddl_true },
+            (struct ex_expected){
+                .implied = "",
+                .dead = "",
+                .disamb = "",
+                .disamb_nontrivial = "" });
+    pddlDisambFree(&dis);
+
+    // There is no mutex group that can be disambiguated
+    pddl_mgroups_t mgs;
+    pddlMGroupsInitEmpty(&mgs);
+    pddl_mutex_pairs_t mx;
+    pddlMutexPairsInit(&mx, 5);
+    int ret = pddlDisambInit(&dis, 5, &mx, &mgs);
+    assert(ret == -1);
+    assert(!pddlDisambHasAliveOnlyMGroup(&dis));
+    pddlDisambFree(&dis);
+    pddlMutexPairsFree(&mx);
+    pddlMGroupsFree(&mgs);
+}
+
+/*
+ * Hand-made examples: mutex groups that are exactly-one only in alive states
+ * are used by default, and they are completely disregarded with
+ * .only_fw_mgroups, including .ps_false_if_mutex_with.
+ */
+TEST_ONCE(disamb_only_fw_ex)
+{
+    disambOnlyFwEx(PDDL_DISAMB_ARC_CONSISTENCY);
+}
+
+/*
+ * Same as disamb_only_fw_ex but with the minimal algorithm.
+ */
+TEST_COND(disamb_only_fw_ex_min, disamb_only_fw_ex, CADICAL)
+{
+    disambOnlyFwEx(PDDL_DISAMB_MINIMAL);
 }
 
 /*

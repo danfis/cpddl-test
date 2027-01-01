@@ -42,6 +42,7 @@ CFLAGS += -I./
 TARGETS = test
 
 TESTS  = context
+TESTS += rand_task
 TESTS += pddl
 TESTS += lifted_mgroup
 TESTS += strips
@@ -55,6 +56,7 @@ TESTS += sym
 TESTS += irrelevance
 TESTS += invertible
 TESTS += prune_strips
+TESTS += red_black_fdr
 TESTS += fdr
 TESTS += fdr_op
 TESTS += fdr_app_op

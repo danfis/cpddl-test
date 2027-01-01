@@ -1,5 +1,6 @@
 #include "test.h"
 #include "context.h"
+#include "rand_task.h"
 #include <assert.h>
 
 struct names {
@@ -169,7 +170,7 @@ TEST(prune_strips_irr, prune_strips)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddIrr(&prune);
-    ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, &C.err);
+    ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, NULL, &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -188,7 +189,8 @@ TEST(prune_strips_h2fw, prune_strips)
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddH2Fw(&prune, -1);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
     printSummary("h2fw:", &facts_before, &ops_before);
@@ -212,7 +214,7 @@ TEST(prune_strips_h2fwbw, prune_strips)
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddRmUselessDelEffs(&prune);
     pddlPruneStripsAddDedup(&prune);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex,
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex, NULL,
                                      &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
@@ -238,7 +240,8 @@ TEST(prune_strips_dtg, prune_strips)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddUnreachableInDTGs(&prune);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
     printSummary("dtg:", &facts_before, &ops_before);
@@ -255,7 +258,8 @@ TEST(prune_strips_misc, prune_strips)
     pddlPruneStripsAddRmOpsEmptyAddEff(&prune);
     pddlPruneStripsAddDedup(&prune);
     pddlPruneStripsAddSortOpsByName(&prune);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -276,7 +280,8 @@ TEST(prune_strips_h3fw, prune_strips)
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddH3Fw(&prune, -1, 0);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
     printSummary("h3fw:", &facts_before, &ops_before);
@@ -292,7 +297,8 @@ TEST(prune_strips_apply_each_h2fw, prune_strips)
     pddlPruneStripsSetAlwaysApply(&prune, pddl_false);
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddH2Fw(&prune, -1);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, NULL, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -300,7 +306,7 @@ TEST(prune_strips_apply_each_h2fw, prune_strips)
     pddlPruneStripsSetAlwaysApply(&prune, pddl_true);
     pddlPruneStripsAddIrr(&prune);
     pddlPruneStripsAddH2Fw(&prune, -1);
-    ret = pddlPruneStripsExecute(&prune, &strips2, NULL, NULL, &C.err);
+    ret = pddlPruneStripsExecute(&prune, &strips2, NULL, NULL, NULL, &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -336,7 +342,7 @@ TEST(prune_strips_apply_each_h2fwbw, prune_strips)
     pddlPruneStripsInit(&prune);
     pddlPruneStripsSetAlwaysApply(&prune, pddl_false);
     addH2FwBwPipeline(&prune);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex,
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex, NULL,
                                      &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
@@ -344,7 +350,7 @@ TEST(prune_strips_apply_each_h2fwbw, prune_strips)
     pddlPruneStripsInit(&prune);
     pddlPruneStripsSetAlwaysApply(&prune, pddl_true);
     addH2FwBwPipeline(&prune);
-    ret = pddlPruneStripsExecute(&prune, &strips2, &mg2, &mutex2, &C.err);
+    ret = pddlPruneStripsExecute(&prune, &strips2, &mg2, &mutex2, NULL, &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -463,7 +469,7 @@ TEST_ONCE(prune_strips_cond_eff)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddUnreachOps(&prune);
-    ret = pddlPruneStripsExecute(&prune, &strips, NULL, &mutex, &err);
+    ret = pddlPruneStripsExecute(&prune, &strips, NULL, &mutex, NULL, &err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
@@ -504,7 +510,7 @@ TEST(prune_strips_ce_unreach, strips_ce)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddUnreachOps(&prune);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex,
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex, NULL,
                                      &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
@@ -534,7 +540,8 @@ TEST_COND(prune_strips_op_mutex, prune_strips, BLISS)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddOpMutex(&prune, &cfg);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, NULL, &C.err);
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, NULL, NULL,
+                                     &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
     printSummary("op-mutex:", &facts_before, &ops_before);
@@ -550,10 +557,145 @@ TEST_COND(prune_strips_endo, prune_strips, CPOPTIMIZER)
     pddl_prune_strips_t prune;
     pddlPruneStripsInit(&prune);
     pddlPruneStripsAddEndomorphism(&prune, PDDL_PRUNE_STRIPS_ENDO_FDR, &cfg);
-    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex,
+    int ret = pddlPruneStripsExecute(&prune, &C.strips, &C.mg, &C.mutex, NULL,
                                      &C.err);
     assert(ret == 0);
     pddlPruneStripsFree(&prune);
 
     assert(C.strips.op.op_size <= op_size_before);
+}
+
+/*
+ * MUTEX and FW_MUTEX of pddlPruneStripsExecute() must be different objects.
+ */
+TEST_PANIC_ONCE(prune_strips_fw_mutex_alias)
+{
+    pddl_strips_t strips;
+    pddlStripsInit(&strips);
+    condEffAddFact(&strips.fact, "f0");
+    condEffAddFact(&strips.fact, "f1");
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &strips);
+    pddl_prune_strips_t prune;
+    pddlPruneStripsInit(&prune);
+    int ret = pddlPruneStripsExecute(&prune, &strips, NULL, &mutex, &mutex,
+                                     &C.err);
+    assert(ret == 0);
+}
+
+/** Checks that every plan of the pruned task is also a plan of the original
+ *  one, and that the pruned task is solvable if the original one is. Also,
+ *  checks that no reachable state of the pruned task contains a pair from
+ *  fw_mutex. */
+static void checkPrunedPlans(const rand_task_t *t,
+                             const pddl_strips_t *strips,
+                             const pddl_mutex_pairs_t *fw_mutex)
+{
+    assert(fw_mutex->fact_size == strips->fact.fact_size);
+    if (strips->goal_is_unreachable){
+        assert(!t->is_solvable);
+        return;
+    }
+
+    rand_task_op_t op[RAND_TASK_MAX_OPS];
+    int op_id[RAND_TASK_MAX_OPS];
+    assert(strips->op.op_size <= t->op_size);
+    for (int oi = 0; oi < strips->op.op_size; ++oi){
+        const pddl_strips_op_t *sop = strips->op.op[oi];
+        op[oi].pre = randTaskISetToMask(&sop->pre);
+        op[oi].add = randTaskISetToMask(&sop->add_eff);
+        op[oi].del = randTaskISetToMask(&sop->del_eff);
+        op_id[oi] = atoi(sop->name);
+    }
+    int goal = randTaskISetToMask(&strips->goal);
+
+    // Run both tasks at the same time. The last column is for the case where
+    // the sequence of operators is not applicable in the original task.
+    const int invalid = RAND_TASK_MAX_STATES;
+    static pddl_bool_t visited[RAND_TASK_MAX_STATES][RAND_TASK_MAX_STATES + 1];
+    static int queue[RAND_TASK_MAX_STATES * (RAND_TASK_MAX_STATES + 1)][2];
+    memset(visited, 0, sizeof(visited));
+    int queue_size = 0;
+    queue[queue_size][0] = randTaskISetToMask(&strips->init);
+    queue[queue_size++][1] = t->init;
+    visited[queue[0][0]][t->init] = pddl_true;
+    pddl_bool_t solvable = pddl_false;
+    for (int qi = 0; qi < queue_size; ++qi){
+        int s = queue[qi][0];
+        int orig = queue[qi][1];
+        PDDL_ISET(facts);
+        randTaskMaskToISet(s, &facts);
+        assert(!pddlMutexPairsIsMutexSet(fw_mutex, &facts));
+        pddlISetFree(&facts);
+        if ((s & goal) == goal){
+            assert(orig != invalid && (orig & t->goal) == t->goal);
+            solvable = pddl_true;
+        }
+        for (int oi = 0; oi < strips->op.op_size; ++oi){
+            if (!randTaskOpIsApplicable(op + oi, s))
+                continue;
+            const rand_task_op_t *orig_op = t->op + op_id[oi];
+            int next = randTaskOpApply(op + oi, s);
+            int orig_next = invalid;
+            if (orig != invalid && randTaskOpIsApplicable(orig_op, orig))
+                orig_next = randTaskOpApply(orig_op, orig);
+            if (!visited[next][orig_next]){
+                visited[next][orig_next] = pddl_true;
+                queue[queue_size][0] = next;
+                queue[queue_size++][1] = orig_next;
+            }
+        }
+    }
+    assert(solvable == t->is_solvable);
+}
+
+/*
+ * Removing useless delete effects after h^2 fw/bw does not introduce any new
+ * plans in small random tasks, and the forward mutexes on the output are not
+ * in any reachable state of the pruned task.
+ */
+TEST_ONCE(prune_strips_useless_del_effs_rand)
+{
+    static const pddl_hm_mutex_task_t tasks[] = {
+        PDDL_HM_MUTEX_TASK_STRIPS, PDDL_HM_MUTEX_TASK_MG_STRIPS
+    };
+    pddl_rand_t rnd;
+    pddlRandInit(&rnd, 7937);
+    int num_alive_only = 0;
+    for (int i = 0; i < 20000; ++i){
+        rand_task_t t;
+        randTaskInit(&t, RAND_TASK_STRIPS, &rnd);
+        num_alive_only += t.has_alive_only_mgroup;
+        // Variants 2 and 3 run also the forward h^2 after the backward one, so
+        // its results depend on the backward direction
+        for (int variant = 0; variant < 4; ++variant){
+            pddl_strips_t strips;
+            pddlStripsInitCopy(&strips, &t.strips);
+            pddl_mgroups_t mgs;
+            pddlMGroupsInitCopy(&mgs, &t.mgroup);
+
+            pddl_prune_strips_t prune;
+            pddlPruneStripsInit(&prune);
+            pddlPruneStripsAddH2FwBw(&prune, tasks[variant & 1], pddl_true,
+                                     pddl_false, pddl_false, -1);
+            if (variant & 2)
+                pddlPruneStripsAddH2Fw(&prune, -1);
+            pddlPruneStripsAddRmUselessDelEffs(&prune);
+            pddl_mutex_pairs_t fw_mutex;
+            pddlMutexPairsInitStrips(&fw_mutex, &strips);
+            int ret = pddlPruneStripsExecute(&prune, &strips, &mgs, NULL,
+                                             &fw_mutex, &C.err);
+            assert(ret == 0);
+            pddlPruneStripsFree(&prune);
+
+            checkPrunedPlans(&t, &strips, &fw_mutex);
+            pddlMutexPairsFree(&fw_mutex);
+            pddlMGroupsFree(&mgs);
+            pddlStripsFree(&strips);
+        }
+        randTaskFree(&t);
+    }
+    // Make sure that the interesting cases are really tested
+    assert(num_alive_only > 1000);
+    pddlRandFree(&rnd);
 }

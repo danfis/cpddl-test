@@ -1,5 +1,6 @@
 #include "test.h"
 #include "context.h"
+#include "rand_task.h"
 #include <assert.h>
 
 /* Shared state between the h1 root test and its children */
@@ -1066,165 +1067,67 @@ TEST(hm_h2_fwbw_plan_task_fdr, strips)
     h2FwBwPlan(PDDL_HM_MUTEX_TASK_FDR);
 }
 
-/** Limits on the size of random tasks */
-#define RAND_MAX_VARS 4
-#define RAND_MAX_FACTS 10
-#define RAND_MAX_STATES 64
+/** Random task given to h^2 */
+struct h2_rand {
+    rand_task_t task;
+    /** Set only for the tasks of the kind RAND_TASK_FDR */
+    pddl_mg_strips_t mg_strips;
+    /** The planning task for h^2. Facts and operators have the same IDs as in
+     *  .task */
+    const pddl_strips_t *strips;
+    const pddl_mgroups_t *mgroup;
+};
+typedef struct h2_rand h2_rand_t;
 
-/** Returns a random number from {from, ..., to} */
-static int randInt(pddl_rand_t *rnd, int from, int to)
+static void h2RandInit(h2_rand_t *r, rand_task_kind_t kind, pddl_rand_t *rnd)
 {
-    int val = pddlRand(rnd, from, to + 1);
-    return PDDL_MIN(val, to);
-}
-
-/** Sets a random non-empty partial state. Each variable is set with the
- *  probability prob. */
-static void randPartState(pddl_rand_t *rnd,
-                          const pddl_fdr_vars_t *vars,
-                          double prob,
-                          pddl_fdr_part_state_t *ps)
-{
-    while (ps->fact_size == 0){
-        for (int var = 0; var < vars->var_size; ++var){
-            if (pddlRand01(rnd) < prob){
-                int val = randInt(rnd, 0, vars->var[var].val_size - 1);
-                pddlFDRPartStateSet(ps, var, val);
-            }
-        }
+    randTaskInit(&r->task, kind, rnd);
+    if (kind == RAND_TASK_FDR){
+        // Test also the translation from FDR
+        pddl_fdr_t fdr;
+        randTaskInitFDR(&r->task, &fdr);
+        pddlMGStripsInitFDR(&r->mg_strips, &fdr);
+        pddlFDRFree(&fdr);
+        r->strips = &r->mg_strips.strips;
+        r->mgroup = &r->mg_strips.mg;
+    }else{
+        r->strips = &r->task.strips;
+        r->mgroup = &r->task.mgroup;
     }
+    assert(r->strips->fact.fact_size == r->task.fact_size);
+    assert(r->strips->op.op_size == r->task.op_size);
 }
 
-static void randFDRInit(pddl_rand_t *rnd, pddl_fdr_t *fdr)
+static void h2RandFree(h2_rand_t *r)
 {
-    // Sizes of variables, 0 means no variable
-    static const int var_sizes[][RAND_MAX_VARS] = {
-        { 3, 3, 0, 0 },
-        { 3, 3, 3, 0 },
-        { 2, 2, 2, 2 },
-        { 2, 2, 3, 3 },
-        { 4, 4, 2, 0 },
-    };
-    const int *sizes = var_sizes[randInt(rnd, 0, 4)];
-
-    memset(fdr, 0, sizeof(*fdr));
-    for (int var = 0; var < RAND_MAX_VARS && sizes[var] > 0; ++var)
-        pddlFDRVarsAdd(&fdr->var, sizes[var]);
-    assert(fdr->var.global_id_size <= RAND_MAX_FACTS);
-
-    fdr->init = PDDL_ZALLOC_ARR(int, fdr->var.var_size);
-    for (int var = 0; var < fdr->var.var_size; ++var)
-        fdr->init[var] = randInt(rnd, 0, sizes[var] - 1);
-    pddlFDRPartStateInit(&fdr->goal);
-    randPartState(rnd, &fdr->var, .4, &fdr->goal);
-
-    pddlFDROpsInit(&fdr->op);
-    int op_size = randInt(rnd, 3, 9);
-    for (int op_id = 0; op_id < op_size; ++op_id){
-        pddl_fdr_op_t *op = pddlFDROpNewEmpty();
-        op->name = PDDL_STRDUP("op");
-        op->cost = 1;
-        // Some of the operators have an empty precondition
-        if (pddlRand01(rnd) < .9)
-            randPartState(rnd, &fdr->var, .5, &op->pre);
-        randPartState(rnd, &fdr->var, .5, &op->eff);
-        pddlFDROpsAddSteal(&fdr->op, op);
-    }
+    if (r->task.kind == RAND_TASK_FDR)
+        pddlMGStripsFree(&r->mg_strips);
+    randTaskFree(&r->task);
 }
 
-/** States are numbered so that they can be used as indexes of arrays */
-static int stateToID(const pddl_fdr_vars_t *vars, const int *state)
+/** Selects the input mutexes that hold in the given states. Without mutex pairs
+ *  on the input, disambiguation has almost no effect. */
+static void h2RandInput(const h2_rand_t *r,
+                        const pddl_bool_t *states,
+                        pddl_rand_t *rnd,
+                        pddl_mutex_pairs_t *mutex,
+                        pddl_iset_t *unreachable_fact)
 {
-    int id = 0;
-    for (int var = vars->var_size - 1; var >= 0; --var)
-        id = id * vars->var[var].val_size + state[var];
-    return id;
-}
-
-static void stateFromID(const pddl_fdr_vars_t *vars, int id, int *state)
-{
-    for (int var = 0; var < vars->var_size; ++var){
-        state[var] = id % vars->var[var].val_size;
-        id /= vars->var[var].val_size;
-    }
-}
-
-/** Returns ID of the state resulting from applying the operator, or -1 if the
- *  operator is not applicable. */
-static int stateApplyOp(const pddl_fdr_t *fdr, int op_id, int state_id)
-{
-    const pddl_fdr_op_t *op = fdr->op.op[op_id];
-    int state[RAND_MAX_VARS];
-    stateFromID(&fdr->var, state_id, state);
-    if (!pddlFDRPartStateIsConsistentWithState(&op->pre, state))
-        return -1;
-    pddlFDRPartStateApplyToState(&op->eff, state);
-    return stateToID(&fdr->var, state);
-}
-
-/** Finds all states reachable from the initial state, and all states from
- *  which the goal is reachable. Returns the number of all states. */
-static int findReachableStates(const pddl_fdr_t *fdr,
-                               pddl_bool_t from_init[RAND_MAX_STATES],
-                               pddl_bool_t to_goal[RAND_MAX_STATES])
-{
-    int state_size = 1;
-    for (int var = 0; var < fdr->var.var_size; ++var)
-        state_size *= fdr->var.var[var].val_size;
-    assert(state_size <= RAND_MAX_STATES);
-
-    for (int s = 0; s < state_size; ++s)
-        from_init[s] = pddl_false;
-    from_init[stateToID(&fdr->var, fdr->init)] = pddl_true;
-    for (int s = 0; s < state_size; ++s){
-        int state[RAND_MAX_VARS];
-        stateFromID(&fdr->var, s, state);
-        to_goal[s] = pddlFDRPartStateIsConsistentWithState(&fdr->goal, state);
-    }
-
-    pddl_bool_t changed = pddl_true;
-    while (changed){
-        changed = pddl_false;
-        for (int s = 0; s < state_size; ++s){
-            for (int op_id = 0; op_id < fdr->op.op_size; ++op_id){
-                int next = stateApplyOp(fdr, op_id, s);
-                if (next < 0)
-                    continue;
-                if (from_init[s] && !from_init[next])
-                    changed = from_init[next] = pddl_true;
-                if (to_goal[next] && !to_goal[s])
-                    changed = to_goal[s] = pddl_true;
-            }
-        }
-    }
-
-    return state_size;
-}
-
-/** Finds all alive states, i.e., states that are reachable from the initial
- *  state, and the goal is reachable from them. Returns the number of all
- *  states. */
-static int findAliveStates(const pddl_fdr_t *fdr,
-                           pddl_bool_t alive[RAND_MAX_STATES])
-{
-    pddl_bool_t from_init[RAND_MAX_STATES];
-    pddl_bool_t to_goal[RAND_MAX_STATES];
-    int state_size = findReachableStates(fdr, from_init, to_goal);
-    for (int s = 0; s < state_size; ++s)
-        alive[s] = (from_init[s] && to_goal[s]);
-    return state_size;
+    static const double probs[] = { 0., .5, 1. };
+    int prob = pddlRandInt(rnd) % 3;
+    pddlMutexPairsInitStrips(mutex, r->strips);
+    pddlMutexPairsAddMGroups(mutex, r->mgroup);
+    randTaskSelectMutex(&r->task, states, probs[prob], rnd,
+                        mutex, unreachable_fact);
 }
 
 /** Runs h^2 fw/bw on the task, and checks that the results do not contradict
  *  the alive states. mutex_in and unreachable_fact_in are given to h^2 on the
  *  input. */
 static void h2FwBwCheckAlive(const pddl_hm_mutex_config_t *cfg_in,
-                             const pddl_fdr_t *fdr,
-                             const pddl_mg_strips_t *mg_strips,
+                             const h2_rand_t *r,
                              const pddl_mutex_pairs_t *mutex_in,
-                             const pddl_iset_t *unreachable_fact_in,
-                             const pddl_bool_t *alive,
-                             int state_size)
+                             const pddl_iset_t *unreachable_fact_in)
 {
     pddl_mutex_pairs_t mutex;
     pddlMutexPairsInitCopy(&mutex, mutex_in);
@@ -1235,8 +1138,8 @@ static void h2FwBwCheckAlive(const pddl_hm_mutex_config_t *cfg_in,
     pddl_hm_mutex_config_t cfg = *cfg_in;
     cfg.m = 2;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
-    cfg.strips = &mg_strips->strips;
-    cfg.mgroups = &mg_strips->mg;
+    cfg.strips = r->strips;
+    cfg.mgroups = r->mgroup;
     cfg.mutex_pairs = &mutex;
     cfg.unreachable_facts = &unreachable_fact;
 
@@ -1248,22 +1151,15 @@ static void h2FwBwCheckAlive(const pddl_hm_mutex_config_t *cfg_in,
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
 
-    for (int s = 0; s < state_size; ++s){
-        if (!alive[s])
+    const rand_task_t *t = &r->task;
+    randTaskCheckMutex(t, t->alive, &mutex, &unreachable_fact);
+    for (int s = 0; s < (1 << t->fact_size); ++s){
+        if (!t->alive[s])
             continue;
-
-        int state[RAND_MAX_VARS];
-        stateFromID(&fdr->var, s, state);
-        PDDL_ISET(facts);
-        for (int var = 0; var < fdr->var.var_size; ++var)
-            pddlISetAdd(&facts, fdr->var.var[var].val[state[var]].global_id);
-        assert(pddlISetIsDisjoint(&facts, &unreachable_fact));
-        assert(!pddlMutexPairsIsMutexSet(&mutex, &facts));
-        pddlISetFree(&facts);
-
         PDDL_ISET_FOR_EACH(&unreachable_op, op_id){
-            int next = stateApplyOp(fdr, op_id, s);
-            assert(next < 0 || !alive[next]);
+            const rand_task_op_t *op = t->op + op_id;
+            assert(!randTaskOpIsApplicable(op, s)
+                    || !t->alive[randTaskOpApply(op, s)]);
         }
     }
 
@@ -1272,100 +1168,33 @@ static void h2FwBwCheckAlive(const pddl_hm_mutex_config_t *cfg_in,
     pddlISetFree(&unreachable_op);
 }
 
-/** Selects a random subset of all true mutex pairs and facts that are not in
- *  any alive state. Each of them is selected with the probability prob. */
-static void randMutex(pddl_rand_t *rnd,
-                      double prob,
-                      const pddl_fdr_t *fdr,
-                      const pddl_bool_t *alive,
-                      int state_size,
-                      pddl_mutex_pairs_t *mutex,
-                      pddl_iset_t *unreachable_fact)
-{
-    // Pairs of facts that are together in some alive state
-    pddl_bool_t together[RAND_MAX_FACTS][RAND_MAX_FACTS] = { { pddl_false } };
-    for (int s = 0; s < state_size; ++s){
-        if (!alive[s])
-            continue;
-        int state[RAND_MAX_VARS];
-        stateFromID(&fdr->var, s, state);
-        for (int v1 = 0; v1 < fdr->var.var_size; ++v1){
-            int f1 = fdr->var.var[v1].val[state[v1]].global_id;
-            for (int v2 = 0; v2 < fdr->var.var_size; ++v2){
-                int f2 = fdr->var.var[v2].val[state[v2]].global_id;
-                together[f1][f2] = pddl_true;
-            }
-        }
-    }
-
-    int fact_size = fdr->var.global_id_size;
-    for (int f1 = 0; f1 < fact_size; ++f1){
-        if (!together[f1][f1] && pddlRand01(rnd) < prob)
-            pddlISetAdd(unreachable_fact, f1);
-        for (int f2 = f1 + 1; f2 < fact_size; ++f2){
-            if (!together[f1][f2] && pddlRand01(rnd) < prob){
-                int ret = pddlMutexPairsAdd(mutex, f1, f2);
-                assert(ret == 0);
-            }
-        }
-    }
-}
-
 /** Tests one random task */
-static void h2FwBwRandTask(pddl_rand_t *rnd)
+static void h2FwBwRandTask(const h2_rand_t *r, pddl_rand_t *rnd)
 {
-    pddl_fdr_t fdr;
-    randFDRInit(rnd, &fdr);
-    pddl_bool_t alive[RAND_MAX_STATES];
-    int state_size = findAliveStates(&fdr, alive);
-    if (!alive[stateToID(&fdr.var, fdr.init)]){
-        // Unsolvable tasks do not have any alive states, so there is nothing
-        // to check
-        pddlFDRFree(&fdr);
-        return;
-    }
-
-    // Facts and operators have the same IDs as in the FDR task
-    pddl_mg_strips_t mg_strips;
-    pddlMGStripsInitFDR(&mg_strips, &fdr);
-    assert(mg_strips.strips.fact.fact_size == fdr.var.global_id_size);
-    assert(mg_strips.strips.op.op_size == fdr.op.op_size);
-
-    // Without mutex pairs on the input, disambiguation has almost no effect
-    static const double probs[] = { 0., .5, 1. };
-    double prob = probs[randInt(rnd, 0, 2)];
     pddl_mutex_pairs_t mutex;
-    pddlMutexPairsInitStrips(&mutex, &mg_strips.strips);
-    pddlMutexPairsAddMGroups(&mutex, &mg_strips.mg);
     PDDL_ISET(unreachable_fact);
-    randMutex(rnd, prob, &fdr, alive, state_size, &mutex, &unreachable_fact);
+    h2RandInput(r, r->task.alive, rnd, &mutex, &unreachable_fact);
 
     // Default configuration
     pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
-    h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
-                     alive, state_size);
+    h2FwBwCheckAlive(&cfg, r, &mutex, &unreachable_fact);
 
     // The stronger fixpoint
     cfg.fixpoint_both_dirs_unchanged = pddl_true;
-    h2FwBwCheckAlive(&cfg, &fdr, &mg_strips, &mutex, &unreachable_fact,
-                     alive, state_size);
+    h2FwBwCheckAlive(&cfg, r, &mutex, &unreachable_fact);
 
     // No disambiguation
     pddl_hm_mutex_config_t cfg_none = PDDL_HM_MUTEX_CONFIG_INIT;
     cfg_none.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
-    h2FwBwCheckAlive(&cfg_none, &fdr, &mg_strips, &mutex, &unreachable_fact,
-                     alive, state_size);
+    h2FwBwCheckAlive(&cfg_none, r, &mutex, &unreachable_fact);
 
     // Add effects are not used in the disambiguation of operators
     pddl_hm_mutex_config_t cfg_ign = PDDL_HM_MUTEX_CONFIG_INIT;
     cfg_ign.disambiguate_op_ignore_add_eff = pddl_true;
-    h2FwBwCheckAlive(&cfg_ign, &fdr, &mg_strips, &mutex, &unreachable_fact,
-                     alive, state_size);
+    h2FwBwCheckAlive(&cfg_ign, r, &mutex, &unreachable_fact);
 
     pddlMutexPairsFree(&mutex);
     pddlISetFree(&unreachable_fact);
-    pddlMGStripsFree(&mg_strips);
-    pddlFDRFree(&fdr);
 }
 
 /*
@@ -1377,112 +1206,168 @@ TEST_ONCE(hm_h2_fwbw_rand)
 {
     pddl_rand_t rnd;
     pddlRandInit(&rnd, 7919);
-    for (int i = 0; i < 10000; ++i)
-        h2FwBwRandTask(&rnd);
+    int num_solvable = 0;
+    int num_alive_only = 0;
+    for (int i = 0; i < 20000; ++i){
+        h2_rand_t r;
+        h2RandInit(&r, (i % 2 == 0 ? RAND_TASK_FDR : RAND_TASK_STRIPS), &rnd);
+        // Unsolvable tasks do not have any alive states, so there is nothing
+        // to check
+        if (r.task.is_solvable){
+            h2FwBwRandTask(&r, &rnd);
+            ++num_solvable;
+            num_alive_only += r.task.has_alive_only_mgroup;
+        }
+        h2RandFree(&r);
+    }
+    // Make sure that the interesting cases are really tested
+    assert(num_solvable > 5000);
+    assert(num_alive_only > 500);
     pddlRandFree(&rnd);
 }
 
-/** Runs h^2 with only the mutex groups on the input, and stores what was found
- *  unreachable in the forward direction to fw_mutex and fw_fact. */
-static void h2FwUnreachable(const pddl_mg_strips_t *mg_strips,
-                            pddl_hm_mutex_dir_t dir,
-                            pddl_hm_mutex_disamb_t disamb,
-                            pddl_mutex_pairs_t *fw_mutex,
-                            pddl_iset_t *fw_fact)
-{
+/** Results of h^2 */
+struct h2_rand_res {
     pddl_mutex_pairs_t mutex;
-    pddlMutexPairsInitStrips(&mutex, &mg_strips->strips);
-    pddlMutexPairsAddMGroups(&mutex, &mg_strips->mg);
+    pddl_iset_t fact;
+    /** Forward unreachable pairs and facts */
+    pddl_mutex_pairs_t fw_mutex;
+    pddl_iset_t fw_fact;
+};
+typedef struct h2_rand_res h2_rand_res_t;
 
-    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
-    cfg.m = 2;
-    cfg.dir = dir;
-    cfg.disamb = disamb;
-    cfg.strips = &mg_strips->strips;
-    cfg.mgroups = &mg_strips->mg;
-    cfg.mutex_pairs = &mutex;
+static void h2RandResFree(h2_rand_res_t *res)
+{
+    pddlMutexPairsFree(&res->mutex);
+    pddlISetFree(&res->fact);
+    pddlMutexPairsFree(&res->fw_mutex);
+    pddlISetFree(&res->fw_fact);
+}
 
-    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.fw_unreachable_pairs = fw_mutex;
-    res.fw_unreachable_facts = fw_fact;
+/** Runs h^2, and requests also the forward unreachable pairs and facts if
+ *  request_fw is true */
+static void h2RandRun(const pddl_hm_mutex_config_t *cfg,
+                      pddl_bool_t request_fw,
+                      h2_rand_res_t *res)
+{
+    pddlMutexPairsInitCopy(&res->mutex, cfg->mutex_pairs);
+    pddlISetInit(&res->fact);
+    pddlISetUnion(&res->fact, cfg->unreachable_facts);
+    pddlMutexPairsInitStrips(&res->fw_mutex, cfg->strips);
+    pddlISetInit(&res->fw_fact);
 
-    int ret = pddlHm(&cfg, &res, &C.err);
+    pddl_hm_mutex_result_t hm_res = PDDL_HM_MUTEX_RESULT_INIT;
+    hm_res.mutex_pairs = &res->mutex;
+    hm_res.unreachable_facts = &res->fact;
+    if (request_fw){
+        hm_res.fw_unreachable_pairs = &res->fw_mutex;
+        hm_res.fw_unreachable_facts = &res->fw_fact;
+    }
+    int ret = pddlHm(cfg, &hm_res, &C.err);
     assert(ret == 0);
-    pddlMutexPairsFree(&mutex);
 }
 
 /** Tests forward unreachability on one random task. Returns the number of
  *  mutex pairs found by the forward h^2. */
-static size_t h2FwUnreachableRandTask(pddl_rand_t *rnd)
+static size_t h2FwUnreachableRandTask(const h2_rand_t *r, pddl_rand_t *rnd)
 {
-    pddl_fdr_t fdr;
-    randFDRInit(rnd, &fdr);
-    pddl_bool_t from_init[RAND_MAX_STATES];
-    pddl_bool_t to_goal[RAND_MAX_STATES];
-    int state_size = findReachableStates(&fdr, from_init, to_goal);
-
-    // Facts have the same IDs as in the FDR task
-    pddl_mg_strips_t mg_strips;
-    pddlMGStripsInitFDR(&mg_strips, &fdr);
-
     static const struct {
         pddl_hm_mutex_dir_t dir;
         pddl_hm_mutex_disamb_t disamb;
+        pddl_hm_mutex_task_t task;
+        pddl_bool_t fixpoint_both_dirs_unchanged;
     } variants[] = {
-        { PDDL_HM_MUTEX_DIR_FW, PDDL_HM_MUTEX_DISAMB_NONE },
-        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_NONE },
-        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_STRONG },
+        { PDDL_HM_MUTEX_DIR_FW, PDDL_HM_MUTEX_DISAMB_NONE,
+          PDDL_HM_MUTEX_TASK_STRIPS, pddl_false },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_NONE,
+          PDDL_HM_MUTEX_TASK_STRIPS, pddl_false },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_STRONG,
+          PDDL_HM_MUTEX_TASK_STRIPS, pddl_false },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_STRONG,
+          PDDL_HM_MUTEX_TASK_STRIPS, pddl_true },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_STRONG,
+          PDDL_HM_MUTEX_TASK_MG_STRIPS, pddl_false },
     };
-    pddl_mutex_pairs_t mutex[3];
-    pddl_iset_t fact[3];
-    for (int i = 0; i < 3; ++i){
-        pddlMutexPairsInitStrips(&mutex[i], &mg_strips.strips);
-        pddlISetInit(&fact[i]);
-        h2FwUnreachable(&mg_strips, variants[i].dir, variants[i].disamb,
-                        &mutex[i], &fact[i]);
+    const int num_variants = sizeof(variants) / sizeof(variants[0]);
 
-        for (int s = 0; s < state_size; ++s){
-            if (!from_init[s])
-                continue;
-            int state[RAND_MAX_VARS];
-            stateFromID(&fdr.var, s, state);
-            PDDL_ISET(facts);
-            for (int var = 0; var < fdr.var.var_size; ++var){
-                const pddl_fdr_var_t *v = fdr.var.var + var;
-                pddlISetAdd(&facts, v->val[state[var]].global_id);
-            }
-            assert(pddlISetIsDisjoint(&facts, &fact[i]));
-            assert(!pddlMutexPairsIsMutexSet(&mutex[i], &facts));
-            pddlISetFree(&facts);
+    const rand_task_t *t = &r->task;
+    pddl_mutex_pairs_t mutex_in;
+    PDDL_ISET(fact_in);
+    h2RandInput(r, t->reachable, rnd, &mutex_in, &fact_in);
+
+    // Results of the first variant, i.e., h^2 in the forward direction
+    h2_rand_res_t fw;
+    for (int i = 0; i < num_variants; ++i){
+        pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+        cfg.m = 2;
+        cfg.dir = variants[i].dir;
+        cfg.disamb = variants[i].disamb;
+        cfg.task = variants[i].task;
+        cfg.fixpoint_both_dirs_unchanged
+            = variants[i].fixpoint_both_dirs_unchanged;
+        cfg.strips = r->strips;
+        cfg.mgroups = r->mgroup;
+        cfg.mutex_pairs = &mutex_in;
+        cfg.unreachable_facts = &fact_in;
+
+        h2_rand_res_t res;
+        h2RandRun(&cfg, pddl_true, &res);
+        randTaskCheckMutex(t, t->reachable, &res.fw_mutex, &res.fw_fact);
+        randTaskCheckMutex(t, t->alive, &res.mutex, &res.fact);
+        assertStronger(&res.mutex, &res.fact, NULL,
+                       &res.fw_mutex, &res.fw_fact, NULL);
+
+        if (variants[i].fixpoint_both_dirs_unchanged){
+            // Requesting forward mutexes does not change the other results
+            h2_rand_res_t res2;
+            h2RandRun(&cfg, pddl_false, &res2);
+            assertStronger(&res.mutex, &res.fact, NULL,
+                           &res2.mutex, &res2.fact, NULL);
+            assertStronger(&res2.mutex, &res2.fact, NULL,
+                           &res.mutex, &res.fact, NULL);
+            h2RandResFree(&res2);
         }
 
-        // The first run of fw/bw must find at least what the forward h^2 does
-        assertStronger(&mutex[i], &fact[i], NULL, &mutex[0], &fact[0], NULL);
+        if (i == 0){
+            fw = res;
+        }else{
+            // The first run of fw/bw must find at least what the forward h^2
+            // does
+            assertStronger(&res.fw_mutex, &res.fw_fact, NULL,
+                           &fw.fw_mutex, &fw.fw_fact, NULL);
+            h2RandResFree(&res);
+        }
     }
 
-    size_t num_mutex_pairs = mutex[0].num_mutex_pairs;
-    for (int i = 0; i < 3; ++i){
-        pddlMutexPairsFree(&mutex[i]);
-        pddlISetFree(&fact[i]);
-    }
-    pddlMGStripsFree(&mg_strips);
-    pddlFDRFree(&fdr);
+    size_t num_mutex_pairs = fw.fw_mutex.num_mutex_pairs;
+    h2RandResFree(&fw);
+    pddlMutexPairsFree(&mutex_in);
+    pddlISetFree(&fact_in);
     return num_mutex_pairs;
 }
 
 /*
  * Mutex pairs and facts reported as unreachable in the forward direction are
  * not in any state reachable from the initial state of small random tasks,
- * including dead-end states and unsolvable tasks.
+ * including dead-end states and unsolvable tasks, even if some mutex groups are
+ * exactly-one only in alive states.
  */
 TEST_ONCE(hm_h2_fw_unreachable_rand)
 {
     pddl_rand_t rnd;
     pddlRandInit(&rnd, 7927);
     size_t num_mutex_pairs = 0;
-    for (int i = 0; i < 10000; ++i)
-        num_mutex_pairs += h2FwUnreachableRandTask(&rnd);
+    int num_alive_only = 0;
+    for (int i = 0; i < 20000; ++i){
+        h2_rand_t r;
+        h2RandInit(&r, (i % 4 == 0 ? RAND_TASK_FDR : RAND_TASK_STRIPS), &rnd);
+        num_mutex_pairs += h2FwUnreachableRandTask(&r, &rnd);
+        num_alive_only += r.task.has_alive_only_mgroup;
+        h2RandFree(&r);
+    }
+    // Make sure that the interesting cases are really tested
     assert(num_mutex_pairs > 0);
+    assert(num_alive_only > 500);
     pddlRandFree(&rnd);
 }
 
