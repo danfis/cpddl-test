@@ -18,10 +18,10 @@ TEST(disamb_root, strips_pruned)
     pddl_hm_mutex_config_t hmcfg = PDDL_HM_MUTEX_CONFIG_INIT;
     hmcfg.strips = &mg_strips.strips;
     hmcfg.mgroups = &mg_strips.mg;
-    hmcfg.mutex_pairs = &mutex;
+    hmcfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t hm_res = PDDL_HM_MUTEX_RESULT_INIT;
-    hm_res.mutex_pairs = &mutex;
+    hm_res.dead_pairs = &mutex;
     ret = pddlHm(&hmcfg, &hm_res, &C.err);
     assert(ret == 0);
 }

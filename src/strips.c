@@ -447,13 +447,13 @@ static void h2FwBw(const pddl_strips_t *strips,
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = strips;
     cfg.mgroups = mgroups;
-    cfg.mutex_pairs = mutex;
+    cfg.dead_pairs = mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = mutex;
+    res.dead_pairs = mutex;
     res.fw_unreachable_pairs = fw_mutex;
-    res.unreachable_facts = unreachable_fact;
-    res.unreachable_ops = unreachable_op;
+    res.dead_facts = unreachable_fact;
+    res.dead_ops = unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);

@@ -19,8 +19,8 @@ TEST(h1, strips_pruned)
     cfg.strips = &strips;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
     //pddlErrInfoEnable(&err, stdout);
     int ret = pddlHm(&cfg, &res, &C.err);
     //pddlStripsPrintDebug(&strips, stdout);

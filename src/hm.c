@@ -132,12 +132,12 @@ TEST(hm_h1, strips)
     cfg.m = 1;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.mutex_pairs = &h1_mutex;
+    cfg.dead_pairs = &h1_mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &h1_mutex;
-    res.unreachable_facts = &h1_unreachable_fact;
-    res.unreachable_ops = &h1_unreachable_op;
+    res.dead_pairs = &h1_mutex;
+    res.dead_facts = &h1_unreachable_fact;
+    res.dead_ops = &h1_unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -168,14 +168,14 @@ TEST(hm_h2_fw, hm_h1)
     cfg.m = 2;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.mutex_pairs = &h2fw_mutex;
-    cfg.unreachable_facts = &h2fw_unreachable_fact;
-    cfg.unreachable_ops = &h2fw_unreachable_op;
+    cfg.dead_pairs = &h2fw_mutex;
+    cfg.dead_facts = &h2fw_unreachable_fact;
+    cfg.dead_ops = &h2fw_unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &h2fw_mutex;
-    res.unreachable_facts = &h2fw_unreachable_fact;
-    res.unreachable_ops = &h2fw_unreachable_op;
+    res.dead_pairs = &h2fw_mutex;
+    res.dead_facts = &h2fw_unreachable_fact;
+    res.dead_ops = &h2fw_unreachable_op;
 
     pddl_mutex_pairs_t fw_mutex;
     pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
@@ -251,14 +251,14 @@ TEST(hm_h2_fw_inout, hm_h2_fw)
     cfg.m = 2;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -294,14 +294,14 @@ TEST(hm_h2_fwbw, hm_h2_fw)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = &h2fwbw_mutex;
-    cfg.unreachable_facts = &h2fwbw_unreachable_fact;
-    cfg.unreachable_ops = &h2fwbw_unreachable_op;
+    cfg.dead_pairs = &h2fwbw_mutex;
+    cfg.dead_facts = &h2fwbw_unreachable_fact;
+    cfg.dead_ops = &h2fwbw_unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &h2fwbw_mutex;
-    res.unreachable_facts = &h2fwbw_unreachable_fact;
-    res.unreachable_ops = &h2fwbw_unreachable_op;
+    res.dead_pairs = &h2fwbw_mutex;
+    res.dead_facts = &h2fwbw_unreachable_fact;
+    res.dead_ops = &h2fwbw_unreachable_op;
 
     pddl_mutex_pairs_t fw_mutex;
     pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
@@ -359,14 +359,14 @@ TEST(hm_h2_fwbw_no_disamb, hm_h2_fwbw)
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
     cfg.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -403,14 +403,14 @@ TEST(hm_h2_fwbw_mg_strips, hm_h2_fwbw)
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
     cfg.task = PDDL_HM_MUTEX_TASK_MG_STRIPS;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     pddl_mutex_pairs_t fw_mutex;
     pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
@@ -441,7 +441,7 @@ TEST(hm_h2_fwbw_mg_strips, hm_h2_fwbw)
 }
 
 /*
- * h^2 forward-only with mutex output disabled (res.mutex_pairs = NULL).
+ * h^2 forward-only with mutex output disabled (res.dead_pairs = NULL).
  * Verifies that unreachable facts/ops are still correctly computed when
  * the caller is not interested in collecting mutex pairs.
  */
@@ -454,13 +454,13 @@ TEST(hm_h2_fw_null_mutex, hm_h2_fw)
     cfg.m = 2;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    /* mutex_pairs intentionally left NULL */
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    /* dead_pairs intentionally left NULL */
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -475,7 +475,7 @@ TEST(hm_h2_fw_null_mutex, hm_h2_fw)
 
 /*
  * h^2 forward-only with unreachable output disabled
- * (res.unreachable_facts = NULL, res.unreachable_ops = NULL).
+ * (res.dead_facts = NULL, res.dead_ops = NULL).
  * Verifies that mutex pairs are still correctly computed when the caller
  * is not interested in tracking unreachable facts/ops.
  */
@@ -488,11 +488,11 @@ TEST(hm_h2_fw_null_unreachable, hm_h2_fw)
     cfg.m = 2;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    /* unreachable_facts and unreachable_ops intentionally left NULL */
+    res.dead_pairs = &mutex;
+    /* dead_facts and dead_ops intentionally left NULL */
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -522,14 +522,14 @@ TEST(hm_h2_fwbw_no_dead, hm_h2_fwbw)
     cfg.mgroups = &C.mg;
     cfg.disambiguate_op_use_dead = pddl_false;
     cfg.disambiguate_bw_init_use_dead = pddl_false;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -567,14 +567,14 @@ TEST(hm_h2_fwbw_task_fdr, hm_h2_fwbw)
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
     cfg.task = PDDL_HM_MUTEX_TASK_FDR;
-    cfg.mutex_pairs = &mutex;  /* required for TASK_FDR */
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;  /* required for TASK_FDR */
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -611,14 +611,14 @@ TEST(hm_h2_fwbw_fixpoint, hm_h2_fwbw)
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
     cfg.fixpoint_both_dirs_unchanged = pddl_true;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -720,11 +720,11 @@ TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
         cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
         cfg.strips = &mg_strips.strips;
         cfg.mgroups = &mg_strips.mg;
-        cfg.mutex_pairs = &mutex;
+        cfg.dead_pairs = &mutex;
         cfg.fixpoint_both_dirs_unchanged = flags[i];
 
         pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-        res.mutex_pairs = &mutex;
+        res.dead_pairs = &mutex;
         pddl_mutex_pairs_t fw_mutex;
         pddlMutexPairsInitStrips(&fw_mutex, &mg_strips.strips);
         PDDL_ISET(fw_fact);
@@ -780,10 +780,10 @@ TEST_ONCE(hm_h2_fwbw_no_disamb_ex)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
     cfg.strips = &mg_strips.strips;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -840,11 +840,11 @@ TEST_ONCE(hm_h2_fwbw_disamb_fw_op_ex)
         cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
         cfg.strips = &mg_strips.strips;
         cfg.mgroups = &mg_strips.mg;
-        cfg.mutex_pairs = &mutex;
+        cfg.dead_pairs = &mutex;
         cfg.disambiguate_op_ignore_add_eff = flags[i];
 
         pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-        res.mutex_pairs = &mutex;
+        res.dead_pairs = &mutex;
 
         ret = pddlHm(&cfg, &res, &C.err);
         assert(ret == 0);
@@ -884,11 +884,11 @@ static pddl_bool_t exFindsMutex(const pddl_fdr_t *fdr,
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &mg_strips.strips;
     cfg.mgroups = &mg_strips.mg;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
     cfg.disambiguate_op_use_dead = op_use_dead;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -982,14 +982,14 @@ static void h2FwBwCheckPlan(pddl_hm_mutex_task_t task,
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
     cfg.task = task;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
     // Results must be correct also when the time limit is reached
     cfg.time_limit = 30.;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -1140,13 +1140,13 @@ static void h2FwBwCheckAlive(const pddl_hm_mutex_config_t *cfg_in,
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = r->strips;
     cfg.mgroups = r->mgroup;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -1250,15 +1250,15 @@ static void h2RandRun(const pddl_hm_mutex_config_t *cfg,
                       pddl_bool_t request_fw,
                       h2_rand_res_t *res)
 {
-    pddlMutexPairsInitCopy(&res->mutex, cfg->mutex_pairs);
+    pddlMutexPairsInitCopy(&res->mutex, cfg->dead_pairs);
     pddlISetInit(&res->fact);
-    pddlISetUnion(&res->fact, cfg->unreachable_facts);
+    pddlISetUnion(&res->fact, cfg->dead_facts);
     pddlMutexPairsInitStrips(&res->fw_mutex, cfg->strips);
     pddlISetInit(&res->fw_fact);
 
     pddl_hm_mutex_result_t hm_res = PDDL_HM_MUTEX_RESULT_INIT;
-    hm_res.mutex_pairs = &res->mutex;
-    hm_res.unreachable_facts = &res->fact;
+    hm_res.dead_pairs = &res->mutex;
+    hm_res.dead_facts = &res->fact;
     if (request_fw){
         hm_res.fw_unreachable_pairs = &res->fw_mutex;
         hm_res.fw_unreachable_facts = &res->fw_fact;
@@ -1307,8 +1307,8 @@ static size_t h2FwUnreachableRandTask(const h2_rand_t *r, pddl_rand_t *rnd)
             = variants[i].fixpoint_both_dirs_unchanged;
         cfg.strips = r->strips;
         cfg.mgroups = r->mgroup;
-        cfg.mutex_pairs = &mutex_in;
-        cfg.unreachable_facts = &fact_in;
+        cfg.dead_pairs = &mutex_in;
+        cfg.dead_facts = &fact_in;
 
         h2_rand_res_t res;
         h2RandRun(&cfg, pddl_true, &res);
@@ -1386,14 +1386,14 @@ TEST(hm_h3, hm_h2_fw)
     cfg.m = 3;
     cfg.dir = PDDL_HM_MUTEX_DIR_FW;
     cfg.strips = &C.strips;
-    cfg.mutex_pairs = &mutex;
-    cfg.unreachable_facts = &unreachable_fact;
-    cfg.unreachable_ops = &unreachable_op;
+    cfg.dead_pairs = &mutex;
+    cfg.dead_facts = &unreachable_fact;
+    cfg.dead_ops = &unreachable_op;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
-    res.unreachable_facts = &unreachable_fact;
-    res.unreachable_ops = &unreachable_op;
+    res.dead_pairs = &mutex;
+    res.dead_facts = &unreachable_fact;
+    res.dead_ops = &unreachable_op;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -1466,13 +1466,13 @@ TEST_ONCE(hm_timeout)
         cfg.dir = variants[i].dir;
         cfg.disamb = PDDL_HM_MUTEX_DISAMB_NONE;
         cfg.strips = &strips;
-        cfg.mutex_pairs = &mutex;
+        cfg.dead_pairs = &mutex;
         cfg.time_limit = 1E-9;
 
         pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-        res.mutex_pairs = &mutex;
-        res.unreachable_facts = &unreachable_fact;
-        res.unreachable_ops = &unreachable_op;
+        res.dead_pairs = &mutex;
+        res.dead_facts = &unreachable_fact;
+        res.dead_ops = &unreachable_op;
         res.fw_unreachable_pairs = &fw_mutex;
         res.fw_unreachable_facts = &fw_fact;
 

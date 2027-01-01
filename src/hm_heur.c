@@ -75,10 +75,10 @@ TEST(h2_heur_dyn_prog_mutex, fdr)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -166,10 +166,10 @@ TEST(h2_heur_bitset_init_state_mutex, strips)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -265,10 +265,10 @@ TEST(h2_heur_bitset_plan_states_mutex, fdr)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
@@ -311,10 +311,10 @@ TEST(h2_heur_bitset_cmp_mutex, h2_heur_dyn_prog_mutex)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = &mutex;
+    cfg.dead_pairs = &mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = &mutex;
+    res.dead_pairs = &mutex;
 
     int hm_ret = pddlHm(&cfg, &res, &C.err);
     assert(hm_ret == 0);
@@ -367,10 +367,10 @@ static void gbfInitMutex(pddl_mutex_pairs_t *mutex)
     cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     cfg.strips = &C.strips;
     cfg.mgroups = &C.mg;
-    cfg.mutex_pairs = mutex;
+    cfg.dead_pairs = mutex;
 
     pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
-    res.mutex_pairs = mutex;
+    res.dead_pairs = mutex;
 
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);

@@ -58,12 +58,12 @@ static void loadTask(task_t *t, const char *domain_fn, const char *problem_fn)
     hm_cfg.dir = PDDL_HM_MUTEX_DIR_FW_BW;
     hm_cfg.strips = &t->strips;
     hm_cfg.mgroups = &t->mg;
-    hm_cfg.mutex_pairs = &t->mutex;
+    hm_cfg.dead_pairs = &t->mutex;
     pddl_hm_mutex_result_t hm_res = PDDL_HM_MUTEX_RESULT_INIT;
-    hm_res.mutex_pairs = &t->mutex;
+    hm_res.dead_pairs = &t->mutex;
     hm_res.fw_unreachable_pairs = &fw_mutex;
-    hm_res.unreachable_facts = &rm_fact;
-    hm_res.unreachable_ops = &rm_op;
+    hm_res.dead_facts = &rm_fact;
+    hm_res.dead_ops = &rm_op;
     ret = pddlHm(&hm_cfg, &hm_res, &C.err);
     assert(ret == 0);
     if (pddlISetSize(&rm_fact) > 0 || pddlISetSize(&rm_op) > 0){
