@@ -40,6 +40,21 @@ static void assertStronger(const pddl_mutex_pairs_t *a_mutex,
         assert(pddlISetIsSubset(b_op, a_op));
 }
 
+/** Asserts that mutexes and facts unreachable in the forward direction are
+ *  among all the mutexes and facts found, and that they are facts of
+ *  C.strips. */
+static void assertFwUnreachable(const pddl_mutex_pairs_t *fw_mutex,
+                                const pddl_iset_t *fw_fact,
+                                const pddl_mutex_pairs_t *mutex,
+                                const pddl_iset_t *fact)
+{
+    assertStronger(mutex, fact, NULL, fw_mutex, fw_fact, NULL);
+    PDDL_ISET_FOR_EACH(fw_fact, f){
+        assert(f < C.strips.fact.fact_size);
+        assert(pddlMutexPairsIsMutex(fw_mutex, f, f));
+    }
+}
+
 static void printUnreachableFacts(const char *label, const pddl_iset_t *set)
 {
     if (pddlISetSize(set) > 0){
@@ -161,8 +176,23 @@ TEST(hm_h2_fw, hm_h1)
     res.unreachable_facts = &h2fw_unreachable_fact;
     res.unreachable_ops = &h2fw_unreachable_op;
 
+    pddl_mutex_pairs_t fw_mutex;
+    pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
+    PDDL_ISET(fw_fact);
+    res.fw_unreachable_pairs = &fw_mutex;
+    res.fw_unreachable_facts = &fw_fact;
+
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
+
+    /* Without any input, everything found is unreachable in the forward
+     * direction */
+    assertFwUnreachable(&fw_mutex, &fw_fact,
+                        &h2fw_mutex, &h2fw_unreachable_fact);
+    assert(fw_mutex.num_mutex_pairs == h2fw_mutex.num_mutex_pairs);
+    assert(pddlISetEq(&fw_fact, &h2fw_unreachable_fact));
+    pddlMutexPairsFree(&fw_mutex);
+    pddlISetFree(&fw_fact);
 
     /* h^2 must be at least as strong as h^1 */
     assertStronger(&h2fw_mutex, &h2fw_unreachable_fact, &h2fw_unreachable_op,
@@ -272,8 +302,19 @@ TEST(hm_h2_fwbw, hm_h2_fw)
     res.unreachable_facts = &h2fwbw_unreachable_fact;
     res.unreachable_ops = &h2fwbw_unreachable_op;
 
+    pddl_mutex_pairs_t fw_mutex;
+    pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
+    PDDL_ISET(fw_fact);
+    res.fw_unreachable_pairs = &fw_mutex;
+    res.fw_unreachable_facts = &fw_fact;
+
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
+
+    assertFwUnreachable(&fw_mutex, &fw_fact,
+                        &h2fwbw_mutex, &h2fwbw_unreachable_fact);
+    pddlMutexPairsFree(&fw_mutex);
+    pddlISetFree(&fw_fact);
 
     /* fwbw must be at least as strong as forward-only */
     assertStronger(&h2fwbw_mutex, &h2fwbw_unreachable_fact, &h2fwbw_unreachable_op,
@@ -370,8 +411,18 @@ TEST(hm_h2_fwbw_mg_strips, hm_h2_fwbw)
     res.unreachable_facts = &unreachable_fact;
     res.unreachable_ops = &unreachable_op;
 
+    pddl_mutex_pairs_t fw_mutex;
+    pddlMutexPairsInitStrips(&fw_mutex, &C.strips);
+    PDDL_ISET(fw_fact);
+    res.fw_unreachable_pairs = &fw_mutex;
+    res.fw_unreachable_facts = &fw_fact;
+
     int ret = pddlHm(&cfg, &res, &C.err);
     assert(ret == 0);
+
+    assertFwUnreachable(&fw_mutex, &fw_fact, &mutex, &unreachable_fact);
+    pddlMutexPairsFree(&fw_mutex);
+    pddlISetFree(&fw_fact);
 
     /* MG_STRIPS encoding must be at least as strong as plain fwbw */
     assertStronger(&mutex, &unreachable_fact, &unreachable_op,
@@ -639,6 +690,10 @@ static void exFDRAddOp(pddl_fdr_t *fdr, const int *pre, const int *eff)
  * {2, 4, 6}, and the goal is {0}. The facts 4 and 7 are together only in the
  * state {2, 4, 7}. It is a dead end, because 0 can be achieved only from 3, 3
  * only from 6, and no operator adds 6.
+ *
+ * Since the state {2, 4, 7} is reachable, 4 and 7 are not reported as
+ * unreachable in the forward direction. The facts 1 and 8 are, because no
+ * operator adds them.
  */
 TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
 {
@@ -669,10 +724,24 @@ TEST_ONCE(hm_h2_fwbw_fixpoint_ex)
 
         pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
         res.mutex_pairs = &mutex;
+        pddl_mutex_pairs_t fw_mutex;
+        pddlMutexPairsInitStrips(&fw_mutex, &mg_strips.strips);
+        PDDL_ISET(fw_fact);
+        res.fw_unreachable_pairs = &fw_mutex;
+        res.fw_unreachable_facts = &fw_fact;
 
         int ret = pddlHm(&cfg, &res, &C.err);
         assert(ret == 0);
         assert(pddlMutexPairsIsMutex(&mutex, 4, 7) == flags[i]);
+        assert(!pddlMutexPairsIsMutex(&fw_mutex, 4, 7));
+        assert(pddlMutexPairsIsMutex(&fw_mutex, 1, 8));
+        PDDL_ISET(fw_fact_expected);
+        PDDL_ISET_ADD(&fw_fact_expected, 1, 8);
+        assert(pddlISetEq(&fw_fact, &fw_fact_expected));
+        pddlISetFree(&fw_fact_expected);
+
+        pddlMutexPairsFree(&fw_mutex);
+        pddlISetFree(&fw_fact);
 
         pddlMutexPairsFree(&mutex);
     }
@@ -1093,19 +1162,19 @@ static int stateApplyOp(const pddl_fdr_t *fdr, int op_id, int state_id)
     return stateToID(&fdr->var, state);
 }
 
-/** Finds all alive states, i.e., states that are reachable from the initial
- *  state, and the goal is reachable from them. Returns the number of all
- *  states. */
-static int findAliveStates(const pddl_fdr_t *fdr,
-                           pddl_bool_t alive[RAND_MAX_STATES])
+/** Finds all states reachable from the initial state, and all states from
+ *  which the goal is reachable. Returns the number of all states. */
+static int findReachableStates(const pddl_fdr_t *fdr,
+                               pddl_bool_t from_init[RAND_MAX_STATES],
+                               pddl_bool_t to_goal[RAND_MAX_STATES])
 {
     int state_size = 1;
     for (int var = 0; var < fdr->var.var_size; ++var)
         state_size *= fdr->var.var[var].val_size;
     assert(state_size <= RAND_MAX_STATES);
 
-    pddl_bool_t from_init[RAND_MAX_STATES] = { pddl_false };
-    pddl_bool_t to_goal[RAND_MAX_STATES] = { pddl_false };
+    for (int s = 0; s < state_size; ++s)
+        from_init[s] = pddl_false;
     from_init[stateToID(&fdr->var, fdr->init)] = pddl_true;
     for (int s = 0; s < state_size; ++s){
         int state[RAND_MAX_VARS];
@@ -1129,6 +1198,18 @@ static int findAliveStates(const pddl_fdr_t *fdr,
         }
     }
 
+    return state_size;
+}
+
+/** Finds all alive states, i.e., states that are reachable from the initial
+ *  state, and the goal is reachable from them. Returns the number of all
+ *  states. */
+static int findAliveStates(const pddl_fdr_t *fdr,
+                           pddl_bool_t alive[RAND_MAX_STATES])
+{
+    pddl_bool_t from_init[RAND_MAX_STATES];
+    pddl_bool_t to_goal[RAND_MAX_STATES];
+    int state_size = findReachableStates(fdr, from_init, to_goal);
     for (int s = 0; s < state_size; ++s)
         alive[s] = (from_init[s] && to_goal[s]);
     return state_size;
@@ -1301,6 +1382,110 @@ TEST_ONCE(hm_h2_fwbw_rand)
     pddlRandFree(&rnd);
 }
 
+/** Runs h^2 with only the mutex groups on the input, and stores what was found
+ *  unreachable in the forward direction to fw_mutex and fw_fact. */
+static void h2FwUnreachable(const pddl_mg_strips_t *mg_strips,
+                            pddl_hm_mutex_dir_t dir,
+                            pddl_hm_mutex_disamb_t disamb,
+                            pddl_mutex_pairs_t *fw_mutex,
+                            pddl_iset_t *fw_fact)
+{
+    pddl_mutex_pairs_t mutex;
+    pddlMutexPairsInitStrips(&mutex, &mg_strips->strips);
+    pddlMutexPairsAddMGroups(&mutex, &mg_strips->mg);
+
+    pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
+    cfg.m = 2;
+    cfg.dir = dir;
+    cfg.disamb = disamb;
+    cfg.strips = &mg_strips->strips;
+    cfg.mgroups = &mg_strips->mg;
+    cfg.mutex_pairs = &mutex;
+
+    pddl_hm_mutex_result_t res = PDDL_HM_MUTEX_RESULT_INIT;
+    res.fw_unreachable_pairs = fw_mutex;
+    res.fw_unreachable_facts = fw_fact;
+
+    int ret = pddlHm(&cfg, &res, &C.err);
+    assert(ret == 0);
+    pddlMutexPairsFree(&mutex);
+}
+
+/** Tests forward unreachability on one random task. Returns the number of
+ *  mutex pairs found by the forward h^2. */
+static size_t h2FwUnreachableRandTask(pddl_rand_t *rnd)
+{
+    pddl_fdr_t fdr;
+    randFDRInit(rnd, &fdr);
+    pddl_bool_t from_init[RAND_MAX_STATES];
+    pddl_bool_t to_goal[RAND_MAX_STATES];
+    int state_size = findReachableStates(&fdr, from_init, to_goal);
+
+    // Facts have the same IDs as in the FDR task
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, &fdr);
+
+    static const struct {
+        pddl_hm_mutex_dir_t dir;
+        pddl_hm_mutex_disamb_t disamb;
+    } variants[] = {
+        { PDDL_HM_MUTEX_DIR_FW, PDDL_HM_MUTEX_DISAMB_NONE },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_NONE },
+        { PDDL_HM_MUTEX_DIR_FW_BW, PDDL_HM_MUTEX_DISAMB_STRONG },
+    };
+    pddl_mutex_pairs_t mutex[3];
+    pddl_iset_t fact[3];
+    for (int i = 0; i < 3; ++i){
+        pddlMutexPairsInitStrips(&mutex[i], &mg_strips.strips);
+        pddlISetInit(&fact[i]);
+        h2FwUnreachable(&mg_strips, variants[i].dir, variants[i].disamb,
+                        &mutex[i], &fact[i]);
+
+        for (int s = 0; s < state_size; ++s){
+            if (!from_init[s])
+                continue;
+            int state[RAND_MAX_VARS];
+            stateFromID(&fdr.var, s, state);
+            PDDL_ISET(facts);
+            for (int var = 0; var < fdr.var.var_size; ++var){
+                const pddl_fdr_var_t *v = fdr.var.var + var;
+                pddlISetAdd(&facts, v->val[state[var]].global_id);
+            }
+            assert(pddlISetIsDisjoint(&facts, &fact[i]));
+            assert(!pddlMutexPairsIsMutexSet(&mutex[i], &facts));
+            pddlISetFree(&facts);
+        }
+
+        // The first run of fw/bw must find at least what the forward h^2 does
+        assertStronger(&mutex[i], &fact[i], NULL, &mutex[0], &fact[0], NULL);
+    }
+
+    size_t num_mutex_pairs = mutex[0].num_mutex_pairs;
+    for (int i = 0; i < 3; ++i){
+        pddlMutexPairsFree(&mutex[i]);
+        pddlISetFree(&fact[i]);
+    }
+    pddlMGStripsFree(&mg_strips);
+    pddlFDRFree(&fdr);
+    return num_mutex_pairs;
+}
+
+/*
+ * Mutex pairs and facts reported as unreachable in the forward direction are
+ * not in any state reachable from the initial state of small random tasks,
+ * including dead-end states and unsolvable tasks.
+ */
+TEST_ONCE(hm_h2_fw_unreachable_rand)
+{
+    pddl_rand_t rnd;
+    pddlRandInit(&rnd, 7927);
+    size_t num_mutex_pairs = 0;
+    for (int i = 0; i < 10000; ++i)
+        num_mutex_pairs += h2FwUnreachableRandTask(&rnd);
+    assert(num_mutex_pairs > 0);
+    pddlRandFree(&rnd);
+}
+
 /*
  * h^3 forward reachability.
  * Must be at least as strong as h^2 forward results.
@@ -1387,6 +1572,9 @@ TEST_ONCE(hm_timeout)
         pddlMutexPairsInitStrips(&mutex, &strips);
         PDDL_ISET(unreachable_fact);
         PDDL_ISET(unreachable_op);
+        pddl_mutex_pairs_t fw_mutex;
+        pddlMutexPairsInitStrips(&fw_mutex, &strips);
+        PDDL_ISET(fw_fact);
 
         pddl_hm_mutex_config_t cfg = PDDL_HM_MUTEX_CONFIG_INIT;
         cfg.m = variants[i].m;
@@ -1400,6 +1588,8 @@ TEST_ONCE(hm_timeout)
         res.mutex_pairs = &mutex;
         res.unreachable_facts = &unreachable_fact;
         res.unreachable_ops = &unreachable_op;
+        res.fw_unreachable_pairs = &fw_mutex;
+        res.fw_unreachable_facts = &fw_fact;
 
         int ret = pddlHm(&cfg, &res, &C.err);
         assert(ret == 0);
@@ -1408,6 +1598,8 @@ TEST_ONCE(hm_timeout)
         assert(mutex.num_mutex_pairs == 0);
         assert(pddlISetSize(&unreachable_fact) == 0);
         assert(pddlISetSize(&unreachable_op) == 0);
+        assert(fw_mutex.num_mutex_pairs == 0);
+        assert(pddlISetSize(&fw_fact) == 0);
 
         // Without the time limit, the fact 2 is found unreachable
         cfg.time_limit = -1.;
@@ -1417,7 +1609,12 @@ TEST_ONCE(hm_timeout)
         // h^3 does not set .found_new
         assert(res.found_new || cfg.m == 3);
         assert(pddlISetIn(2, &unreachable_fact));
+        // h^3 does not set .fw_unreachable_*
+        assert(pddlISetIn(2, &fw_fact) || cfg.m == 3);
+        assert(pddlMutexPairsIsMutex(&fw_mutex, 2, 2) || cfg.m == 3);
 
+        pddlMutexPairsFree(&fw_mutex);
+        pddlISetFree(&fw_fact);
         pddlMutexPairsFree(&mutex);
         pddlISetFree(&unreachable_fact);
         pddlISetFree(&unreachable_op);
