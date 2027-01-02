@@ -155,6 +155,76 @@ TEST(symbolic_search_fwbw_blind, symbolic_search)
     run(&symb_cfg, pddl_true);
 }
 
+/** Runs blind A* on FDR in the given directions, and checks that it finds the
+ *  empty plan if SOLVABLE is true, or that it proves FDR unsolvable */
+static void checkNoOps(const pddl_fdr_t *fdr,
+                       pddl_bool_t fw,
+                       pddl_bool_t bw,
+                       pddl_bool_t solvable)
+{
+    pddl_symbolic_search_config_t cfg = PDDL_SYMBOLIC_SEARCH_CONFIG_INIT_ASTAR;
+    setTaskAndLimits(&cfg);
+    cfg.fdr = fdr;
+    cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_NONE;
+    if (fw)
+        cfg.fw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    if (bw)
+        cfg.bw.alg = PDDL_SYMBOLIC_SEARCH_ASTAR;
+    cfg.fw.pot_heur = pddl_false;
+    cfg.bw.pot_heur = pddl_false;
+
+    pddl_symbolic_search_t *s = pddlSymbolicSearchNew(&cfg, &C.err);
+    assert(s != NULL);
+    pddl_symbolic_search_status_t st;
+    st = pddlSymbolicSearchInitStep(s, &C.err);
+    while (st == PDDL_SYMBOLIC_SEARCH_STATUS_CONT)
+        st = pddlSymbolicSearchStep(s, &C.err);
+
+    if (solvable){
+        assert(st == PDDL_SYMBOLIC_SEARCH_STATUS_FOUND_OPTIMAL_PLAN);
+        pddl_plan_op_ids_t plan;
+        pddlPlanOpIDsInit(&plan);
+        int ret = pddlSymbolicSearchExtractPlan(s, &plan, &C.err);
+        assert(ret == 0);
+        assert(pddlIVecSize(&plan.op) == 0);
+        pddlPlanOpIDsFree(&plan);
+    }else{
+        assert(st == PDDL_SYMBOLIC_SEARCH_STATUS_UNSOLVABLE);
+    }
+    pddlSymbolicSearchDel(s);
+}
+
+/*
+ * Tasks without any operators are either solved by the empty plan, or they are
+ * proved unsolvable.
+ */
+TEST(symbolic_search_no_ops, symbolic_search)
+{
+    pddl_fdr_t fdr;
+    pddlFDRInitCopy(&fdr, &C.fdr);
+    PDDL_ISET(ops);
+    for (int op_id = 0; op_id < fdr.op.op_size; ++op_id)
+        pddlISetAdd(&ops, op_id);
+    pddlFDRReduce(&fdr, NULL, NULL, &ops);
+    pddlISetFree(&ops);
+    assert(fdr.op.op_size == 0);
+
+    pddl_bool_t solvable
+            = pddlFDRPartStateIsConsistentWithState(&fdr.goal, fdr.init);
+    checkNoOps(&fdr, pddl_true, pddl_false, solvable);
+    checkNoOps(&fdr, pddl_false, pddl_true, solvable);
+    checkNoOps(&fdr, pddl_true, pddl_true, solvable);
+
+    // Make the initial state a goal state
+    for (int i = 0; i < fdr.goal.fact_size; ++i)
+        fdr.init[fdr.goal.fact[i].var] = fdr.goal.fact[i].val;
+    checkNoOps(&fdr, pddl_true, pddl_false, pddl_true);
+    checkNoOps(&fdr, pddl_false, pddl_true, pddl_true);
+    checkNoOps(&fdr, pddl_true, pddl_true, pddl_true);
+    pddlFDRFree(&fdr);
+}
+
 /** Returns the pot-A+I optimization criteria */
 static pddl_hpot_config_opt_t potOptAI(void)
 {

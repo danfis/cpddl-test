@@ -7,8 +7,14 @@
 #include "pddl/iset.h"
 #include "pddl/ivec.h"
 #include "pddl/rand.h"
+#include "pddl/set.h"
+#include "pddl/strips.h"
 #include "test.h"
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 /* Check that .s[] is strictly ascending. */
 static void assertSorted(const pddl_iset_t *s)
@@ -1549,4 +1555,65 @@ TEST_ONCE(iset_ivec_move_round_trip)
 
     pddlISetFree(&s);
     pddlIVecFree(&v);
+}
+
+/** Writes TEXT to a temporary file and loads conjunctions from it */
+static int loadConjs(pddl_set_iset_t *ss,
+                     const pddl_strips_t *strips,
+                     const char *text)
+{
+    char fn[] = "/tmp/cpddl-test-set-XXXXXX";
+    int fd = mkstemp(fn);
+    assert(fd >= 0);
+    ssize_t written = write(fd, text, strlen(text));
+    assert(written == (ssize_t)strlen(text));
+    close(fd);
+
+    pddl_err_t err = PDDL_ERR_INIT;
+    int ret = pddlSetISetLoadFromFile(ss, strips, NULL, fn, &err);
+    unlink(fn);
+    return ret;
+}
+
+/*
+ * pddlSetISetLoadFromFile() finds facts by their names, and fails on unknown
+ * facts and malformed files. Memory leaks are found by make check-valgrind.
+ */
+TEST_ONCE(set_iset_load_from_file)
+{
+    pddl_strips_t strips;
+    pddlStripsInit(&strips);
+    const char *names[3] = { "a", "b x", "c" };
+    for (int i = 0; i < 3; ++i){
+        pddl_fact_t fact;
+        pddlFactInit(&fact);
+        fact.name = PDDL_STRDUP(names[i]);
+        int id = pddlFactsAdd(&strips.fact, &fact);
+        assert(id == i);
+        pddlFactFree(&fact);
+    }
+
+    pddl_set_iset_t ss;
+    pddlSetISetInit(&ss);
+    int ret = loadConjs(&ss, &strips, "conj = [[\"c\", \"a\"], [\"b x\"]]\n");
+    assert(ret == 0);
+    assert(pddlSetISetSize(&ss) == 2);
+    int exp0[] = { 0, 2 };
+    int exp1[] = { 1 };
+    checkSet(pddlSetISetGet(&ss, 0), exp0, 2);
+    checkSet(pddlSetISetGet(&ss, 1), exp1, 1);
+    pddlSetISetFree(&ss);
+
+    pddlSetISetInit(&ss);
+    ret = loadConjs(&ss, &strips, "conj = []\n");
+    assert(ret == 0);
+    assert(pddlSetISetSize(&ss) == 0);
+    ret = loadConjs(&ss, &strips, "conj = [[\"a\", \"unknown\"]]\n");
+    assert(ret == -1);
+    ret = loadConjs(&ss, &strips, "conj = [[1]]\n");
+    assert(ret == -1);
+    ret = loadConjs(&ss, &strips, "other = []\n");
+    assert(ret == -1);
+    pddlSetISetFree(&ss);
+    pddlStripsFree(&strips);
 }

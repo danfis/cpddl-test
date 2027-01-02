@@ -2814,6 +2814,8 @@ gplan-heur-disamb-err-no-heur = ["gplan", "astar", "blind", "stdout", "--heur-di
 gplan-h2 = ["gplan", "astar", "lmc", "stdout", "--h2"]
 gplan-h2-fixpoint-both-dirs-unchanged = ["gplan", "astar", "lmc", "stdout", "--tp-h2fwbw", "fixpoint-both-dirs-unchanged"]
 gplan-fdr-h2fwbw = ["gplan", "astar", "lmc", "stdout", "--fdr-h2fwbw"]
+gplan-fdr-pc = ["gplan", "astar", "lmc", "stdout", "--fdr-P^C", "pddl/various/disamb/conj-empty.toml"]
+gplan-fdr-pcexact = ["gplan", "astar", "lmc", "stdout", "--fdr-P^C_exact", "pddl/various/disamb/conj-empty.toml"]
 gplan-tastar-lmc = ["gplan", "tastar", "lmc", "stdout"]
 gplan-twastar-ff = ["gplan", "twastar", "ff", "stdout", "--h-weight", "2"]
 gplan-astar-lmc-succ-gen-tree-order = ["gplan", "astar", "lmc", "stdout", "--succ-gen-tree-order"]
@@ -2967,7 +2969,7 @@ lplan-tlazy-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 lplan-tgbfs-ff-tb-hadd = ["ipc-2014/seq-opt/transport/p01"]
 gplan-astar-flow = ["ipc-2014/seq-opt/transport/p01"]
 # These tasks are only for tests of disambiguation and of unsolvable tasks
-"regex:^(?!translate-disamb-|gplan-disamb-|gplan-heur-disamb-|gplan-h2$|gplan-fdr-h2fwbw$)" = [
+"regex:^(?!translate-disamb-|gplan-disamb-|gplan-heur-disamb-|gplan-h2$|gplan-fdr-|symb-astar-(fw|bw|fwbw)$|symb-gbfs-fw-AI$)" = [
     "various/disamb/p01",
     "various/disamb/p02",
 ]
@@ -3042,13 +3044,18 @@ with open(out, 'r') as f:
             break
 
 construct_tnfm = False
+unsolvable = False
 with open(log, 'r') as f:
     for line in f:
+        if line.strip().endswith('SYMB: Task unsolvable.'):
+            unsolvable = True
         if 'Constructing TNF by multiplication' in line:
             construct_tnfm = True
 
 with open(out, 'w') as f:
     print(cost, file = f)
+    if unsolvable:
+        print('Task is unsolvable.', file = f)
     if construct_tnfm:
         print('FDR is in transition normal form constructed by multiplication', file = f)
 """
@@ -3230,6 +3237,8 @@ gplan-heur-disamb-tb = "script:plan-heur-disamb"
 gplan-h2 = "script:plan-cost-or-unsolvable"
 gplan-h2-fixpoint-both-dirs-unchanged = "script:plan-cost-or-unsolvable"
 gplan-fdr-h2fwbw = "script:plan-cost-or-unsolvable"
+gplan-fdr-pc = "script:plan-cost-or-unsolvable"
+gplan-fdr-pcexact = "script:plan-cost-or-unsolvable"
 gplan-tastar-lmc = "script:plan-out-reduce-to-plan-cost"
 gplan-twastar-ff = "script:plan-out-reduce-to-plan-found"
 gplan-astar-lmc-succ-gen-tree-order = "script:plan-out-reduce-to-plan-cost"
