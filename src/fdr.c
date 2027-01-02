@@ -218,6 +218,70 @@ TEST(fdr_is_normalized, fdr)
     assert(!!pddlFDRIsNormalized(&C.fdr) == expected);
 }
 
+static void _check_unsolvable(const pddl_fdr_t *fdr)
+{
+    assert(fdr->goal_is_unreachable);
+    assert(!fdr->has_cond_eff);
+    assert(!fdr->is_shallow_copy);
+    assert(fdr->var.var_size == 1);
+    assert(fdr->var.global_id_size == 3);
+    assert(fdr->var.strips_id_size == 0);
+    for (int id = 0; id < fdr->var.global_id_size; ++id){
+        assert(fdr->var.global_id_to_val[id]->global_id == id);
+        assert(fdr->var.global_id_to_val[id]->strips_id == -1);
+        assert(fdr->var.global_id_to_val[id]->name != NULL);
+    }
+
+    // The goal does not hold in the initial state, and no operator is
+    // applicable there
+    assert(fdr->goal.fact_size == 1);
+    assert(!pddlFDRPartStateIsConsistentWithState(&fdr->goal, fdr->init));
+    assert(fdr->op.op_size == 1);
+    assert(fdr->op.op[0]->id == 0);
+    assert(!pddlFDROpIsApplicable(fdr->op.op[0], fdr->init));
+
+    // It is in TNF
+    assert(fdr->op.op[0]->pre.fact_size == fdr->var.var_size);
+    assert(pddlFDRIsNormalized(fdr));
+}
+
+/*
+ * pddlFDRMakeUnsolvable() replaces the task with an unsolvable one that can be
+ * further processed (copied, translated to MG-STRIPS, made unsolvable again),
+ * and it does not change the original task if it is called on a shallow copy.
+ */
+TEST(fdr_make_unsolvable, fdr)
+{
+    pddl_fdr_t fdr;
+    pddlFDRInitCopy(&fdr, &C.fdr);
+    pddlFDRMakeUnsolvable(&fdr);
+    _check_unsolvable(&fdr);
+    pddlFDRMakeUnsolvable(&fdr);
+    _check_unsolvable(&fdr);
+
+    pddl_fdr_t copy;
+    pddlFDRInitCopy(&copy, &fdr);
+    _check_unsolvable(&copy);
+    pddlFDRFree(&copy);
+
+    pddl_mg_strips_t mg_strips;
+    pddlMGStripsInitFDR(&mg_strips, &fdr);
+    assert(mg_strips.strips.goal_is_unreachable);
+    assert(mg_strips.strips.fact.fact_size == 3);
+    assert(mg_strips.strips.op.op_size == 1);
+    pddlMGStripsFree(&mg_strips);
+    pddlFDRFree(&fdr);
+
+    int var_size = C.fdr.var.var_size;
+    int op_size = C.fdr.op.op_size;
+    pddlFDRInitShallowCopyWithDifferentInitState(&fdr, &C.fdr, C.fdr.init);
+    pddlFDRMakeUnsolvable(&fdr);
+    _check_unsolvable(&fdr);
+    pddlFDRFree(&fdr);
+    assert(C.fdr.var.var_size == var_size);
+    assert(C.fdr.op.op_size == op_size);
+}
+
 static pddl_fdr_conj_exact_t fdrpc;
 static int fdrpc_set = 0;
 TEST(fdr_conj_exact, fdr_h2)
